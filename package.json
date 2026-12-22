@@ -1,0 +1,11 @@
+{
+  "name": "git-a-life",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

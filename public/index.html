@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Git a life</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/viewer.css">
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three.module.js",
+          "three/addons/controls/OrbitControls.js": "/vendor/OrbitControls.js"
+        }
+      }
+    </script>
+    <script type="module" src="/viewer.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <canvas id="viewport" tabindex="0" aria-label="Interactive repository scene" aria-describedby="navigation"></canvas>
+      <header class="toolbar">
+        <div>
+          <h1>Git a life</h1>
+          <p class="scene-meta"><span id="theme-name"></span><span id="entity-count">0 entities</span></p>
+        </div>
+        <div class="camera-actions">
+          <button id="fit" type="button" disabled>Fit view</button>
+          <button id="fullscreen" type="button" hidden>Fullscreen</button>
+          <p id="camera-status" role="status"></p>
+        </div>
+      </header>
+
+      <aside id="inspector" aria-label="Selected entity" hidden>
+        <div class="inspector-title">
+          <h2 id="selection-name"></h2>
+          <button id="clear-selection" type="button" aria-label="Clear selection">×</button>
+        </div>
+        <dl>
+          <dt>Type</dt><dd id="selection-kind"></dd>
+          <dt>Parent</dt><dd id="selection-parent"></dd>
+          <dt>Updated</dt><dd id="selection-updated"></dd>
+        </dl>
+        <button id="focus-selection" type="button">Focus selection</button>
+      </aside>
+
+      <div class="footer">
+        <div class="scene-guide">
+          <ul id="legend" class="legend" aria-label="Entity types"></ul>
+          <p id="navigation">
+            <span class="pointer-hint">Click to inspect · Drag to orbit · Scroll to zoom · Right-drag to pan</span>
+            <span class="touch-hint">Tap to inspect · Drag to orbit · Pinch to zoom</span>
+          </p>
+        </div>
+        <section class="playback" aria-label="Playback">
+          <div class="timeline-row">
+            <output id="timeline-position" for="timeline">0 / 0</output>
+            <input id="timeline" type="range" min="1" max="1" value="1" aria-label="Commit timeline" disabled>
+            <time id="commit-date"></time>
+          </div>
+          <div class="playback-row">
+            <div class="commit">
+              <p id="commit">Waiting for history</p>
+              <p id="status" role="status">Loading timeline…</p>
+            </div>
+            <div class="actions">
+              <button id="restart" type="button" disabled>Restart</button>
+              <button id="step" type="button" disabled>Next commit</button>
+              <button id="latest" type="button" disabled>Latest</button>
+              <button id="play" class="primary" type="button" disabled>Play</button>
+              <select id="speed" aria-label="Playback speed" disabled>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+                <option value="8">8×</option>
+              </select>
+            </div>
+          </div>
+          <details id="date-range">
+            <summary>Date range</summary>
+            <form id="range-form">
+              <fieldset id="range-fields" disabled>
+                <label>From (UTC)<input id="range-from" type="date"></label>
+                <label>To (UTC)<input id="range-to" type="date"></label>
+                <button id="range-clear" type="button">Clear</button>
+                <button type="submit">Apply</button>
+              </fieldset>
+              <p id="range-message" role="status"></p>
+            </form>
+          </details>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "id": "galaxy",
+  "name": "Galaxy",
+  "seed": "git-a-life-galaxy",
+  "defaultStyle": "low-poly",
+  "entities": {
+    "repository": "galaxy",
+    "directory": "starSystem",
+    "file": "planet",
+    "contributor": "spaceship"
+  },
+  "spatial": {
+    "directorySpacing": 7,
+    "entitySpacing": 1.45,
+    "minimumSeparation": 0.15,
+    "scales": { "repository": 3.3, "directory": 1.45, "file": 0.8, "contributor": 1.15 },
+    "placement": { "directory": "systems", "file": "orbits", "contributor": "flightPaths" }
+  },
+  "animation": {
+    "seconds": 0.82,
+    "colors": {
+      "ignite": "#ffe0ad",
+      "form": "#83b7ff",
+      "visit": "#9ff7ff",
+      "disintegrate": "#ffa38b",
+      "collapse": "#d9a7ff",
+      "rename": "#f6c6ff",
+      "migrate": "#a8cfff"
+    }
+  },
+  "styles": {
+    "low-poly": {
+      "name": "Low-poly",
+      "background": "#080d1d",
+      "accent": "#a9c9ff",
+      "orbitColor": "#6b91d3",
+      "camera": { "direction": [1, 1.02, 1.46], "fov": 43, "fitPadding": 1.12, "far": 1600 },
+      "stars": ["#ffd69e", "#ffad83", "#b7deff", "#fff0c4"],
+      "ships": ["#62e9f1", "#ffa1cb", "#a6a4ff", "#fbd078", "#88f3b0", "#f39385", "#93b9ff", "#e6a5ff"],
+      "planets": {
+        "code": { "color": "#79a9ff", "extensions": ["js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "go", "rs", "java", "rb", "php", "c", "cpp", "cs", "sh", "swift", "kt"] },
+        "data": { "color": "#72e2ce", "extensions": ["json", "yml", "yaml", "toml", "xml", "csv", "sql", "ini", "lock"] },
+        "docs": { "color": "#ffc483", "extensions": ["md", "mdx", "txt", "rst", "pdf", "adoc"] },
+        "media": { "color": "#ff9dc7", "extensions": ["svg", "png", "jpg", "jpeg", "webp", "gif", "mp4", "wav", "woff2"] },
+        "web": { "color": "#b9a0fa", "extensions": ["css", "scss", "sass", "html", "vue", "svelte"] },
+        "other": { "color": "#9dbcd6", "extensions": [] }
+      },
+      "legend": [
+        { "label": "Galaxy", "color": "#b6b5ff" },
+        { "label": "Star system", "color": "#ffd69e" },
+        { "label": "Planet", "color": "#79a9ff" },
+        { "label": "Spaceship", "color": "#62e9f1" }
+      ]
+    }
+  }
+}
