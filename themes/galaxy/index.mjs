@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments } from 'three';
 import config from './theme.json' with { type: 'json' };
 import { createActivity } from './activity.mjs';
+import { createGalaxyLayout } from './composition.mjs';
 import { createGalaxyStrategies } from './layout.mjs';
 import { createLifecycle } from './lifecycle.mjs';
 import { seededRandom } from './random.mjs';
@@ -8,7 +9,9 @@ import { createLowPolyStyle } from './styles/low-poly.mjs';
 import { createPlanetSurfaces } from './styles/planet-surfaces.mjs';
 import { createSpace, glowTexture } from './styles/space.mjs';
 
-/** @typedef {import('../../src/spatial-engine.mjs').Placement & {type: string, path?: string, sizeBytes?: number}} Entity */
+/** @typedef {import('../../src/spatial-engine.mjs').Placement & {type: string, path?: string,
+ *   fileTier?: string, directoryClass?: string, domainId?: string, clusterId?: string,
+ *   orbitNormal?: [number, number, number]}} Entity */
 /** @typedef {{id: string, contributorId?: string, changes: import('../../src/git-history.mjs').CommitEvent['changes']}} Activity */
 /** @typedef {{appearance: string, entity: Entity, object: import('three').Object3D, yaw: number}} Model */
 
@@ -22,24 +25,36 @@ function orbitGeometry(entities, byId) {
     if (!parent) continue;
     const kind = config.entities[entity.type];
     if (kind === 'starSystem') {
-      segments.push(...entity.position, ...parent.position);
+      if (entity.clusterId === parent.clusterId) segments.push(...entity.position, ...parent.position);
       continue;
     }
     if (kind !== 'planet') continue;
-    const [x, , z] = parent.position;
-    const [planetX, y, planetZ] = entity.position;
-    const radius = Math.hypot(planetX - x, planetZ - z);
+    const [x, starY, z] = parent.position;
+    const normal = parent.orbitNormal;
+    const y = normal ? starY : entity.position[1];
+    const radius = Math.hypot(entity.position[0] - x, entity.position[1] - y, entity.position[2] - z);
     const key = `${parent.id}\0${Math.round(y * 1000)}\0${Math.round(radius * 1000)}`;
-    if (orbits.has(key)) continue;
+    if (!radius || orbits.has(key)) continue;
     orbits.add(key);
-    let previousX = x + radius;
-    let previousZ = z;
+    const [radialX, radialY, radialZ] = normal
+      ? [entity.position[0] - x, entity.position[1] - y, entity.position[2] - z] : [radius, 0, 0];
+    const [nx, ny, nz] = normal ?? [0, 1, 0];
+    const tangentX = radialY * nz - radialZ * ny;
+    const tangentY = radialZ * nx - radialX * nz;
+    const tangentZ = radialX * ny - radialY * nx;
+    let previousX = x + radialX;
+    let previousY = y + radialY;
+    let previousZ = z + radialZ;
     for (let index = 1; index <= samples; index++) {
       const angle = index / samples * 2 * Math.PI;
-      const nextX = x + Math.cos(angle) * radius;
-      const nextZ = z + Math.sin(angle) * radius;
-      segments.push(previousX, y, previousZ, nextX, y, nextZ);
+      const cosine = Math.cos(angle);
+      const sine = Math.sin(angle);
+      const nextX = x + cosine * radialX + sine * tangentX;
+      const nextY = y + cosine * radialY + sine * tangentY;
+      const nextZ = z + cosine * radialZ + sine * tangentZ;
+      segments.push(previousX, previousY, previousZ, nextX, nextY, nextZ);
       previousX = nextX;
+      previousY = nextY;
       previousZ = nextZ;
     }
   }
@@ -49,7 +64,7 @@ function orbitGeometry(entities, byId) {
 }
 
 export function createGalaxyTheme() {
-  const { name, seed, defaultStyle, styles, spatial, animation } = config;
+  const { name, seed, defaultStyle, styles, spatial, composition, animation } = config;
   const style = styles[defaultStyle];
   const glow = glowTexture();
   const artwork = createLowPolyStyle(style, seed, glow);
@@ -77,9 +92,13 @@ export function createGalaxyTheme() {
     animationSeconds: animation.seconds,
     spatial,
     strategies: createGalaxyStrategies(seed),
+    createLayout: () => createGalaxyLayout(seed, spatial, composition),
     scene: { content, focus, backdrop: space.backdrop, lighting: space.lighting,
       background: style.background, cameraOptions: style.camera,
       selectable: { objects: () => focus.children, get: (id) => models.get(id)?.object } },
+    describe(entity) {
+      return artwork.appearance(config.entities[entity.type], entity).label;
+    },
     /** @param {Entity[]} entities @param {Activity} [commit] @param {boolean} [animate] */
     update(entities, commit, animate = true) {
       lifecycle.finish();
@@ -114,28 +133,25 @@ export function createGalaxyTheme() {
       /** @type {Entity | undefined} */
       let changed;
       for (const entity of entities) {
-        const { id, type, path, position, scale, sizeBytes } = entity;
+        const { id, type, path, position, scale } = entity;
         const kind = config.entities[type];
         if (!kind) continue;
-        const appearance = artwork.appearance(kind, path);
+        const appearance = artwork.appearance(kind, entity);
         const previous = models.get(id);
         let object = previous?.object;
-        if (previous?.appearance !== appearance) {
+        if (previous?.appearance !== appearance.key) {
           object?.removeFromParent();
           object = artwork.create(kind, id, appearance);
           object.name = id;
           focus.add(object);
         }
 
-        const size = kind === 'planet' && Number.isFinite(sizeBytes) && sizeBytes >= 0
-          ? Math.min(1, 0.56 + Math.log10(1 + sizeBytes) / 12) : 1;
-        const diameter = scale * size;
         const yaw = kind === 'planet' ? planetYaw(seed, entity, previous) : previous?.yaw ?? object.rotation.y;
         object.position.set(...position);
-        object.scale.setScalar(diameter);
+        object.scale.setScalar(scale);
         if (kind === 'planet') object.rotation.y = yaw;
         if (kind === 'spaceship') object.rotation.set(0, yaw, 0);
-        models.set(id, { appearance, object, entity, yaw });
+        models.set(id, { appearance: appearance.key, object, entity, yaw });
         if (kind === 'planet') planetSurfaces.push(artwork.planetSurface(object));
 
         const change = updates.get(path);
@@ -145,11 +161,11 @@ export function createGalaxyTheme() {
         if (!effect || !transition) continue;
         if (kind === 'planet') movingPlanets = true;
         const location = effect === 'migrate' ? previous.entity.position : position;
-        lifecycle.burst(effect, id, transition.id, location, diameter);
+        lifecycle.burst(effect, id, transition.id, location, scale);
         if (!previous) {
-          lifecycle.enter(effect, object, diameter);
+          lifecycle.enter(effect, object, scale);
         } else {
-          lifecycle.planet(effect, object, previous.entity.position, position, previous.yaw, yaw, diameter);
+          lifecycle.planet(effect, object, previous.entity.position, position, previous.yaw, yaw, scale);
         }
         animated = true;
       }

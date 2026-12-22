@@ -1,4 +1,5 @@
 import { createHistoryNavigator, filterTimeline, indexTimeline } from '/src/playback.mjs';
+import { createEntityClassifier } from '/src/classification.mjs';
 import { createRenderer } from '/src/renderer.mjs';
 import { SpatialEngine } from '/src/spatial-engine.mjs';
 import { createGalaxyTheme } from '/themes/galaxy/index.mjs';
@@ -38,7 +39,7 @@ function setup() {
   const canvas = document.querySelector('canvas');
   const theme = createGalaxyTheme();
   const view = createRenderer(canvas, theme.scene);
-  const camera = setupCamera(canvas, view);
+  const camera = setupCamera(canvas, view, theme.describe);
   document.title = `Git a life · ${theme.name}`;
   element('theme-name').textContent = theme.name;
   document.documentElement.style.setProperty('--accent', theme.accent);
@@ -71,7 +72,9 @@ function setup() {
   let visible = [];
   let current = -1;
   let navigator;
+  let classifier;
   let spatial;
+  let classified;
   let positions;
   let abort;
   let timer;
@@ -103,8 +106,9 @@ function setup() {
   }
 
   function placeFrame(frame, snapshot) {
-    if (frame.position === 1) spatial = new SpatialEngine(theme.spatial, theme.strategies);
-    positions = spatial.update(activeEntities(snapshot));
+    if (frame.position === 1) spatial = theme.createLayout?.() ?? new SpatialEngine(theme.spatial, theme.strategies);
+    classified = activeEntities(snapshot).map(classifier.classify);
+    positions = spatial.update(classified);
     if (frame.position % 20 === 0) return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
@@ -114,9 +118,9 @@ function setup() {
     syncControls();
     if (!animate || current < 0) showStatus('Seeking commit…');
     try {
-      const { frame, snapshot, adjacent } = await navigator.seek(visible[slot].position, { restart: rewind, onStep: placeFrame });
+      const { frame, adjacent } = await navigator.seek(visible[slot].position, { restart: rewind, onStep: placeFrame });
       if (disposed) return;
-      const byId = new Map(activeEntities(snapshot).map((entity) => [entity.id, entity]));
+      const byId = new Map(classified.map((entity) => [entity.id, entity]));
       const placements = positions.map((position) => ({ ...byId.get(position.id), ...position }));
       const { id, contributor, committedAt } = frame.commit;
       const contributorId = frame.updatedEntities.find(({ type }) => type === 'contributor')?.id;
@@ -165,6 +169,9 @@ function setup() {
       abort = new AbortController();
       const { signal } = abort;
       await navigator?.close();
+      const response = await fetch('/api/classification', { signal });
+      if (!response.ok) throw new Error('Could not load the classification settings.');
+      classifier = createEntityClassifier(await response.json());
       const commits = [];
       for await (const record of fetchRecords('/api/timeline', signal)) commits.push(record);
       if (!commits.length) throw new Error('The selected repository has no commits.');

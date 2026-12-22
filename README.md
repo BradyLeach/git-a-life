@@ -38,6 +38,33 @@ Open `http://192.168.1.10:4173` on the other device. Set `GIT_A_LIFE_PORT` to ch
 
 Galaxy maps repositories to galaxies, directories to star systems, files to planets, and contributors to ships. The viewer honors the browser's reduced-motion preference.
 
+## Configure classification
+
+The [default rules](config/classification.json) classify files by committed blob size and directories by depth. Galaxy uses file tiers for asteroids and planets, and directory classes for regions, clusters, and star systems. Click an entity to inspect its size or classification.
+
+Set `GIT_A_LIFE_CLASSIFICATION` to a JSON file on the server to override either set of rules. Omitted settings use the defaults. For example, this file classifies application source directories and their descendants as part of the `services` domain.
+
+```json
+{
+  "directories": {
+    "overrides": [
+      { "pattern": "apps/*/src/**", "classId": "nested", "domainId": "services" }
+    ]
+  }
+}
+```
+
+```sh
+GIT_A_LIFE_CLASSIFICATION=/path/to/rules.json node bin/viewer.mjs /path/to/repository
+```
+
+- File tiers have inclusive `minBytes` thresholds and a `diameter` in world units. Start at zero, list thresholds in increasing order, and set `unknownTier` to a configured tier. Missing sizes and non-regular files use that tier. A zero-byte file uses the zero-byte threshold.
+- Directory depth bands start at 1. A literal `prefix` matches a directory and its descendants on path-segment boundaries. A `pattern` matches the full repository-relative path, with `*` and `?` inside a segment and `**` matching zero or more segments. Overrides with more non-`**` segments win, then those with more literal segments. Ties use the first listed rule.
+
+## Tune Galaxy spacing
+
+Edit `composition` in [Galaxy's configuration](themes/galaxy/theme.json) and refresh. `systemGap`, `clusterGap`, and `regionGap` set the minimum empty space between occupied areas in world units. Use the [spacing guide](themes/README.md#tune-galaxy-spacing) to adjust orbit density and the shape of the spiral.
+
 ## Inspect the data
 
 Run these commands from the git-a-life checkout.
@@ -47,6 +74,8 @@ node bin/git-history.mjs /path/to/repository main          # One JSON event per 
 node bin/git-history.mjs --world /path/to/repository main  # Final logical world
 node bin/git-history.mjs --layout /path/to/repository main # Final positions on the default grid
 ```
+
+`--world` includes recorded file sizes. `--layout` includes file tiers and directory classifications and accepts the same `GIT_A_LIFE_CLASSIFICATION` override.
 
 If Node cannot find `bin/viewer.mjs`, run it from the git-a-life checkout or use its absolute path. If the history fails to load, run the first command above with the same repository and revision to see Git's error in the terminal.
 

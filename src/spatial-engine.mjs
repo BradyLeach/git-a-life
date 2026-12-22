@@ -3,7 +3,7 @@ import { gridOffsets, SpatialIndex } from './spatial-grid.mjs';
 /**
  * @typedef {import('./spatial-grid.mjs').Point} Point
  * @typedef {import('./spatial-grid.mjs').Bounds} Bounds
- * @typedef {{id: string, type: string, parentId: string | null}} SpatialEntity
+ * @typedef {{id: string, type: string, parentId: string | null, diameter?: number}} SpatialEntity
  * @typedef {{id: string, parentId: string | null, position: Point, scale: number}} Placement
  * @typedef {SpatialEntity & {children: LayoutNode[], scale: number}} LayoutNode
  * @typedef {{entity: SpatialEntity, parent: Placement, spacing: number,
@@ -82,9 +82,9 @@ function orderEntities(entities) {
   const nodes = new Map();
   /** @type {LayoutNode[]} */
   const ordered = [];
-  for (const { id, parentId, type } of entities) {
+  for (const { id, parentId, type, diameter } of entities) {
     if (!id || nodes.has(id)) throw new Error(`Invalid or duplicate spatial entity ID ${JSON.stringify(id)}`);
-    const node = { id, parentId, type, children: [], scale: 0 };
+    const node = { id, parentId, type, diameter, children: [], scale: 0 };
     nodes.set(id, node);
     if (parentId === null) ordered.push(node);
   }
@@ -137,7 +137,8 @@ export class SpatialEngine {
     let changed = ordered.length !== this.#previous.size;
     let reuseWithoutCollisionChecks = true;
     for (const node of ordered) {
-      const scale = (scales.get(node.type) ?? 1) + node.children.length * (growth.get(node.type) ?? 0);
+      if (node.diameter !== undefined) validateNumber(node.diameter, 'Entity diameter');
+      const scale = (node.diameter ?? scales.get(node.type) ?? 1) + node.children.length * (growth.get(node.type) ?? 0);
       node.scale = Math.min(maximumEntitySize, Math.max(minimumEntitySize, scale));
       maximumScale = Math.max(maximumScale, node.scale);
       const previous = this.#previous.get(node.id);

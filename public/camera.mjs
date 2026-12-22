@@ -1,14 +1,24 @@
 /** @param {string} id */
 const element = (id) => document.getElementById(id);
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+const number = new Intl.NumberFormat();
 const labels = { repository: 'Repository', directory: 'Directory', file: 'File', contributor: 'Contributor' };
 
 function nameOf(entity) {
   return entity.path || entity.name || labels[entity.type];
 }
 
-/** @param {HTMLCanvasElement} canvas @param {ReturnType<import('../src/renderer.mjs').createRenderer>} view */
-export function setupCamera(canvas, view) {
+function setDetail(id, value) {
+  const field = element(id);
+  field.hidden = field.previousElementSibling.hidden = value === undefined;
+  field.textContent = value ?? '';
+}
+
+/**
+ * @param {HTMLCanvasElement} canvas @param {ReturnType<import('../src/renderer.mjs').createRenderer>} view
+ * @param {(entity: object) => string | undefined} [describe]
+ */
+export function setupCamera(canvas, view, describe) {
   const fit = element('fit');
   const fullscreen = element('fullscreen');
   const inspector = element('inspector');
@@ -26,6 +36,13 @@ export function setupCamera(canvas, view) {
     const parent = entities.get(entity.parentId);
     element('selection-name').textContent = nameOf(entity);
     element('selection-kind').textContent = labels[entity.type] ?? entity.type;
+    setDetail('selection-representation', describe?.(entity));
+    setDetail('selection-tier', entity.fileTier);
+    setDetail('selection-size', entity.type === 'file'
+      ? (Number.isSafeInteger(entity.sizeBytes) ? `${number.format(entity.sizeBytes)} bytes` : 'Unknown') : undefined);
+    setDetail('selection-depth', entity.depth);
+    setDetail('selection-class', entity.directoryClass);
+    setDetail('selection-domain', entity.domainId);
     element('selection-parent').textContent = parent ? nameOf(parent) : '—';
     element('selection-updated').textContent = entity.modifiedAt ? date.format(new Date(entity.modifiedAt)) : '—';
   }

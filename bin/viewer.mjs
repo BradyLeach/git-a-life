@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { readClassificationConfig } from '../src/classification-config.mjs';
 import { createViewerHandler } from '../src/viewer-server.mjs';
 
 const [repository, ref, ...extra] = process.argv.slice(2);
@@ -15,13 +16,19 @@ if (repository === '--help' && ref === undefined) {
   console.error('GIT_A_LIFE_PORT must be an integer from 1 to 65535.');
   process.exitCode = 1;
 } else {
-  const server = createServer(createViewerHandler(repository, ref));
-  server.on('error', (error) => {
-    console.error(error.message);
+  try {
+    const classification = await readClassificationConfig();
+    const server = createServer(createViewerHandler(repository, ref, classification));
+    server.on('error', (error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
+    server.listen(port, host, () => {
+      const address = host.includes(':') ? `[${host}]` : host;
+      console.log(`Git a life viewer at http://${address}:${port}`);
+    });
+  } catch (error) {
+    console.error(`Invalid classification configuration: ${error.message}`);
     process.exitCode = 1;
-  });
-  server.listen(port, host, () => {
-    const address = host.includes(':') ? `[${host}]` : host;
-    console.log(`Git a life viewer at http://${address}:${port}`);
-  });
+  }
 }

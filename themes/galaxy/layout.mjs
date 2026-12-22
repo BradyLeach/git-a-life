@@ -7,14 +7,6 @@ const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 export function createGalaxyStrategies(seed) {
   /** @type {Record<string, import('../../src/spatial-engine.mjs').PlacementStrategy>} */
   const strategies = {
-    *systems({ entity, spacing }) {
-      const phase = seededRandom(`${seed}:system:${entity.id}`)() * turn;
-      for (let index = 0; ; index++) {
-        const radius = spacing * (1 + Math.floor(index / 10));
-        const angle = phase + index * goldenAngle;
-        yield [Math.cos(angle) * radius, Math.sin(angle * 2 + phase) * spacing * 0.27, Math.sin(angle) * radius];
-      }
-    },
     *orbits({ entity, parent, spacing, scale }) {
       const random = seededRandom(`${seed}:orbit:${entity.id}`);
       const phase = random() * turn;

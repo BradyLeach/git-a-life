@@ -27,9 +27,9 @@ function spiralGeometry(seed) {
   return geometry;
 }
 
-/** @param {string} seed @param {number} variant */
-function planetGeometry(seed, variant) {
-  const geometry = new IcosahedronGeometry(0.41, 1);
+/** @param {string} seed @param {number} variant @param {number} detail */
+function planetGeometry(seed, variant, detail) {
+  const geometry = new IcosahedronGeometry(0.41, detail);
   const random = seededRandom(`${seed}:terrain:${variant}`);
   const positions = geometry.getAttribute('position');
   const tints = [];
@@ -61,6 +61,8 @@ export function createLowPolyStyle(style, seed, glow) {
   };
   const extensions = new Map(Object.entries(style.planets).flatMap(([kind, { extensions }]) =>
     extensions.map((extension) => [extension, kind])));
+  const fileTiers = new Map(Object.entries(style.fileTiers));
+  const directoryClasses = new Map(Object.entries(style.directoryClasses));
 
   const spiral = own(spiralGeometry(seed));
   const spiralMaterial = own(new PointsMaterial({
@@ -68,7 +70,10 @@ export function createLowPolyStyle(style, seed, glow) {
     transparent: true, depthWrite: false, blending: AdditiveBlending,
   }));
   const starGeometry = own(new IcosahedronGeometry(0.35, 1));
-  const planetGeometries = Array.from({ length: 4 }, (_, index) => own(planetGeometry(seed, index)));
+  const details = new Set(Array.from(fileTiers.values(), ({ detail }) => detail));
+  const planetGeometries = new Map(Array.from(details, (detail) => [detail,
+    Array.from({ length: 4 }, (_, index) => own(planetGeometry(seed, index, detail))),
+  ]));
   const ringGeometry = own(new RingGeometry(0.36, 0.49, 48));
   const hullGeometry = own(spaceshipGeometry());
   const cockpitGeometry = own(new IcosahedronGeometry(0.13));
@@ -105,8 +110,8 @@ export function createLowPolyStyle(style, seed, glow) {
       group.add(nucleus, core, new Points(spiral, spiralMaterial));
       return group;
     },
-    starSystem(random) {
-      const look = starLooks[Math.floor(random() * starLooks.length)];
+    starSystem(random, appearance) {
+      const look = starLooks[appearance.palette];
       const group = new Group();
       const star = new Mesh(starGeometry, look.surface);
       star.rotation.set(random() * Math.PI, random() * Math.PI, 0);
@@ -115,10 +120,13 @@ export function createLowPolyStyle(style, seed, glow) {
       group.add(star, glow);
       return group;
     },
-    planet(random, appearance, withRing) {
-      const look = planetLooks.get(appearance);
+    planet(random, { category, tier }) {
+      const look = planetLooks.get(category);
       const group = new Group();
-      const geometry = planetGeometries[Math.floor(random() * planetGeometries.length)];
+      const ringChance = random();
+      const withRing = tier.rings === 'always' || (tier.rings === 'seeded' && ringChance < 0.32);
+      const variants = planetGeometries.get(tier.detail);
+      const geometry = variants[Math.floor(random() * variants.length)];
       const surface = new Mesh(geometry, look.surface);
       surface.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
       surface.visible = false;
@@ -128,6 +136,8 @@ export function createLowPolyStyle(style, seed, glow) {
         const ring = new Mesh(ringGeometry, look.ring);
         ring.rotation.set(-Math.PI / 2 + 0.24, 0, random() * Math.PI);
         group.add(ring);
+      } else if (tier.form === 'asteroid') {
+        surface.scale.set(0.98, 0.64, 0.82);
       }
       group.add(surface);
       return group;
@@ -148,16 +158,24 @@ export function createLowPolyStyle(style, seed, glow) {
   };
 
   return {
-    appearance(kind, path = '') {
-      if (kind !== 'planet') return kind;
-      const name = path.slice(path.lastIndexOf('/') + 1);
-      const dot = name.lastIndexOf('.');
-      return (dot > 0 && extensions.get(name.slice(dot + 1).toLowerCase())) || 'other';
+    appearance(kind, { path = '', fileTier, directoryClass, domainId }) {
+      if (kind === 'planet') {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const dot = name.lastIndexOf('.');
+        const category = (dot > 0 && extensions.get(name.slice(dot + 1).toLowerCase())) || 'other';
+        const tier = fileTiers.get(fileTier) ?? fileTiers.get('medium');
+        return { key: JSON.stringify([kind, category, fileTier]), label: tier.label, category, tier };
+      }
+      if (kind === 'starSystem') {
+        const role = directoryClasses.get(directoryClass) ?? directoryClasses.get('deep');
+        const palette = domainId ? Math.floor(seededRandom(`${seed}:domain:${domainId}`)() * starLooks.length) : role.palette;
+        return { key: JSON.stringify([kind, directoryClass, domainId]), label: role.label, palette };
+      }
+      return { key: kind };
     },
     create(kind, id, appearance) {
       const random = seededRandom(`${seed}:${kind}:${id}`);
-      const withRing = kind === 'planet' && random() < 0.32;
-      return generators[kind](random, appearance, withRing);
+      return generators[kind](random, appearance);
     },
     planetSurface(object) {
       return planetSurfaces.get(object);

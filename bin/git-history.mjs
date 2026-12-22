@@ -1,4 +1,6 @@
 import { pipeline } from 'node:stream/promises';
+import { createEntityClassifier } from '../src/classification.mjs';
+import { readClassificationConfig } from '../src/classification-config.mjs';
 import { readGitHistory } from '../src/git-history.mjs';
 import { createPlayback } from '../src/playback.mjs';
 import { SpatialEngine } from '../src/spatial-engine.mjs';
@@ -33,11 +35,17 @@ if (!mode && args.length === 1 && args[0] === '--help') {
  * @param {string} mode
  */
 async function* completedWorld(history, mode) {
+  const classifier = mode === '--layout' ? createEntityClassifier(await readClassificationConfig()) : undefined;
   const world = await createPlayback(history).finish();
   if (mode === '--world') {
     yield world;
   } else {
     const { repository, directories, files, contributors } = world;
-    yield new SpatialEngine().update([repository, ...directories, ...files, ...contributors]);
+    const entities = [repository, ...directories, ...files, ...contributors].map(classifier.classify);
+    const byId = new Map(entities.map((entity) => [entity.id, entity]));
+    yield new SpatialEngine().update(entities).map((position) => {
+      const { sizeBytes, fileTier, depth, directoryClass, domainId } = byId.get(position.id);
+      return { ...position, sizeBytes, fileTier, depth, directoryClass, domainId };
+    });
   }
 }

@@ -7,10 +7,11 @@ const runGit = promisify(execFile);
 const logOptions = ['--first-parent', '--reverse', '--no-color', '--no-decorate', '--no-notes', '--no-show-signature'];
 
 /**
- * @typedef {{type: 'create' | 'modify' | 'delete', path: string} |
- *   {type: 'rename' | 'move', path: string, previousPath: string}} FileChange
+ * @typedef {({type: 'create' | 'modify' | 'delete', path: string} |
+ *   {type: 'rename' | 'move', path: string, previousPath: string}) & {sizeBytes?: number | null}} FileChange
  * @typedef {{id: string, parentIds: string[], committedAt: string,
  *   contributor: {name: string, email: string}, changes: FileChange[]}} CommitEvent
+ * @typedef {Omit<CommitEvent, 'changes'> & {changes: (FileChange & {blob?: string | null})[]}} RawCommit
  */
 
 /**
@@ -54,12 +55,92 @@ async function* readLog(repositoryPath, ref, options, parse) {
  * Read first-parent history from root to tip, with merge deltas against the first parent.
  * @param {string} repositoryPath @param {string} [ref] @returns {AsyncGenerator<CommitEvent>}
  */
-export function readGitHistory(repositoryPath, ref = 'HEAD') {
-  return readLog(repositoryPath, ref, [
+export async function* readGitHistory(repositoryPath, ref = 'HEAD') {
+  const history = readLog(repositoryPath, ref, [
     '--root', '--diff-merges=first-parent', '--find-renames', '--no-relative',
     '--no-ext-diff', '--no-textconv', '--encoding=UTF-8',
-    '--format=%x00%H%x00%P%x00%cI%x00%an%x00%ae', '--name-status', '-z',
+    '--format=%x00%H%x00%P%x00%cI%x00%an%x00%ae', '--raw', '--no-abbrev', '-z',
   ], parseHistory);
+  /** @type {ReturnType<typeof openBlobSizes> | undefined} */
+  let reader;
+  /** @type {Map<string, number | null>} */
+  const cache = new Map();
+
+  try {
+    for await (const commit of history) {
+      /** @type {Map<string, number | null>} */
+      const sizes = new Map();
+      const missing = new Set();
+      for (const { blob } of commit.changes) {
+        if (!blob) continue;
+        if (cache.has(blob)) sizes.set(blob, cache.get(blob));
+        else missing.add(blob);
+      }
+
+      if (missing.size) {
+        reader ??= openBlobSizes(repositoryPath);
+        for await (const [blob, size] of reader.readBatches([...missing])) {
+          sizes.set(blob, size);
+          cache.set(blob, size);
+          if (cache.size > 8192) cache.delete(cache.keys().next().value);
+        }
+      }
+
+      yield {
+        ...commit,
+        changes: commit.changes.map(({ blob, ...change }) => blob === undefined ? change : {
+          ...change, sizeBytes: sizes.get(blob) ?? null,
+        }),
+      };
+    }
+  } finally {
+    await reader?.close();
+  }
+}
+
+/** @param {string} repositoryPath */
+function openBlobSizes(repositoryPath) {
+  const git = spawn('git', ['-C', repositoryPath, 'cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
+    stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+  });
+  const completion = once(git, 'close').then(([code]) => ({ code }), (error) => ({ error }));
+  const lines = readTokens(git.stdout, '\n');
+  let stderr = '';
+  git.stderr.setEncoding('utf8');
+  git.stderr.on('data', (chunk) => { stderr += chunk; });
+  // A failed write also reaches the callback below.
+  git.stdin.on('error', () => {});
+
+  return {
+    /** @param {string[]} ids */
+    async *readBatches(ids) {
+      const batchSize = 128;
+      for (let start = 0; start < ids.length; start += batchSize) {
+        const batch = ids.slice(start, start + batchSize);
+        await new Promise((resolve, reject) => {
+          git.stdin.write(`${batch.join('\n')}\n`, (error) => error ? reject(error) : resolve());
+        });
+        for (const expected of batch) {
+          const { value, done } = await lines.next();
+          if (done) {
+            const result = await completion;
+            if (result.error) throw result.error;
+            throw new Error(stderr.trim() || 'Git ended the blob size lookup early');
+          }
+          const [id, type, bytes] = value.split(' ');
+          if (id !== expected) throw new Error('Unexpected object in Git blob size output');
+          const size = Number(bytes);
+          yield [id, type === 'blob' && Number.isSafeInteger(size) && size >= 0 ? size : null];
+        }
+      }
+    },
+    async close() {
+      git.stdin.end();
+      if (git.exitCode === null && git.signalCode === null) git.kill();
+      await lines.return();
+      await completion;
+    },
+  };
 }
 
 /** @param {string} repositoryPath @param {string} [ref] */
@@ -70,13 +151,13 @@ export function readGitTimeline(repositoryPath, ref = 'HEAD') {
   });
 }
 
-/** @param {AsyncIterable<Uint8Array>} stream */
-async function* readTokens(stream) {
+/** @param {AsyncIterable<Uint8Array>} stream @param {string} [separator] */
+async function* readTokens(stream, separator = '\0') {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   let remainder = '';
 
   for await (const chunk of stream) {
-    const tokens = (remainder + decoder.decode(chunk, { stream: true })).split('\0');
+    const tokens = (remainder + decoder.decode(chunk, { stream: true })).split(separator);
     remainder = tokens.pop();
     yield* tokens;
   }
@@ -93,11 +174,11 @@ async function readToken(tokens) {
 
 /**
  * @param {AsyncIterable<Uint8Array>} stream
- * @returns {AsyncGenerator<CommitEvent>}
+ * @returns {AsyncGenerator<RawCommit>}
  */
 async function* parseHistory(stream) {
   const tokens = readTokens(stream);
-  /** @type {CommitEvent | undefined} */
+  /** @type {RawCommit | undefined} */
   let commit;
 
   for await (const token of tokens) {
@@ -120,28 +201,30 @@ async function* parseHistory(stream) {
     }
 
     if (!commit) throw new Error('Missing commit header in Git log output');
-    // Git adds a newline before the first status in each commit's diff.
-    const status = token.replace(/^\n/, '');
+    // Raw diff headers carry modes and full object IDs before the NUL-delimited paths.
+    const [sourceMode, targetMode, , targetBlob, status] = token.trim().split(' ');
+    if (!sourceMode.startsWith(':') || !status) throw new Error('Invalid raw Git diff header');
+    const blob = targetMode.startsWith('100') ? targetBlob : null;
     const path = await readToken(tokens);
 
     switch (status[0]) {
       case 'A':
-        commit.changes.push({ type: 'create', path });
+        commit.changes.push({ type: 'create', path, blob });
         break;
       case 'C':
-        commit.changes.push({ type: 'create', path: await readToken(tokens) });
+        commit.changes.push({ type: 'create', path: await readToken(tokens), blob });
         break;
       case 'D':
         commit.changes.push({ type: 'delete', path });
         break;
       case 'M':
       case 'T':
-        commit.changes.push({ type: 'modify', path });
+        commit.changes.push({ type: 'modify', path, blob });
         break;
       case 'R': {
         const destination = await readToken(tokens);
         const type = posix.dirname(path) === posix.dirname(destination) ? 'rename' : 'move';
-        commit.changes.push({ type, path: destination, previousPath: path });
+        commit.changes.push({ type, path: destination, previousPath: path, blob });
         break;
       }
       default:

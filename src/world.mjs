@@ -4,7 +4,7 @@
 /**
  * @typedef {{id: string, parentId: string | null, createdAt: string | null,
  *   modifiedAt: string | null, state: 'active' | 'deleted'}} Entity
- * @typedef {Entity & {type: 'repository' | 'directory' | 'file', path: string}} PathEntity
+ * @typedef {Entity & {type: 'repository' | 'directory' | 'file', path: string, sizeBytes?: number | null}} PathEntity
  * @typedef {Entity & {type: 'contributor', name: string, email: string}} Contributor
  * @typedef {{entity: PathEntity, childCount: number}} Directory
  */
@@ -57,6 +57,7 @@ export class World {
       const directoryPath = parentPath(change.path);
       const file = source ?? this.#newPathEntity('file', change.path, commit);
       file.modifiedAt = commit.committedAt;
+      if (change.sizeBytes !== undefined) file.sizeBytes = change.sizeBytes;
 
       switch (change.type) {
         case 'delete':

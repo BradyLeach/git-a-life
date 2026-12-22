@@ -5,8 +5,9 @@ import { readGitHistory, readGitTimeline } from './git-history.mjs';
 const assets = new Map([
   ['/', ['public/index.html', 'text/html']],
   ['/viewer.css', ['public/viewer.css', 'text/css']],
+  ['/config/classification.json', ['config/classification.json', 'application/json']],
   ...['public/viewer.mjs', 'public/camera.mjs', 'src/renderer.mjs', 'src/playback.mjs', 'src/world.mjs',
-    'src/spatial-engine.mjs', 'src/spatial-grid.mjs'].map((path) => [
+    'src/spatial-engine.mjs', 'src/spatial-grid.mjs', 'src/classification.mjs'].map((path) => [
     '/' + path.replace(/^public\//, ''), [path, 'text/javascript'],
   ]),
   ['/vendor/three.module.js', ['node_modules/three/build/three.module.js', 'text/javascript']],
@@ -32,8 +33,12 @@ async function* jsonRecords(records) {
   }
 }
 
-/** @param {string} repository @param {string} [ref] @returns {import('node:http').RequestListener} */
-export function createViewerHandler(repository, ref) {
+/**
+ * @param {string} repository @param {string} [ref]
+ * @param {import('./classification.mjs').ClassificationOptions} [classification]
+ * @returns {import('node:http').RequestListener}
+ */
+export function createViewerHandler(repository, ref, classification = {}) {
   const indexedTips = new Set();
   async function* timeline() {
     let tip;
@@ -57,6 +62,11 @@ export function createViewerHandler(repository, ref) {
 
     const [path, query] = request.url?.split('?', 2) ?? [];
     try {
+      if (path === '/api/classification') {
+        response.setHeader('Content-Type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(classification));
+        return;
+      }
       if (path === '/api/history' || path === '/api/timeline') {
         const tip = new URLSearchParams(query).get('tip');
         if (path === '/api/history' && tip !== null && !indexedTips.has(tip)) {

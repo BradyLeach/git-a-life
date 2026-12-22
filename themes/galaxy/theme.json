@@ -10,11 +10,26 @@
     "contributor": "spaceship"
   },
   "spatial": {
-    "directorySpacing": 7,
-    "entitySpacing": 1.45,
     "minimumSeparation": 0.15,
     "scales": { "repository": 3.3, "directory": 1.45, "file": 0.8, "contributor": 1.15 },
-    "placement": { "directory": "systems", "file": "orbits", "contributor": "flightPaths" }
+    "placement": { "file": "orbits", "contributor": "flightPaths" }
+  },
+  "composition": {
+    "roles": { "top-level": "region", "nested": "cluster", "deep": "system" },
+    "orbitSpacing": 1.85,
+    "systemGap": 8,
+    "clusterGap": 19,
+    "regionGap": 38,
+    "armCount": 3,
+    "armPitch": 760,
+    "armWidth": 12,
+    "armStep": 29,
+    "coreRadius": 40,
+    "verticalSpread": 72,
+    "systemThickness": 24,
+    "maxOrbitInclination": 36,
+    "clusterAspect": 1.65,
+    "regionAspect": 1.45
   },
   "animation": {
     "seconds": 0.82,
@@ -37,6 +52,17 @@
       "camera": { "direction": [1, 1.02, 1.46], "fov": 43, "fitPadding": 1.12, "far": 1600 },
       "stars": ["#ffd69e", "#ffad83", "#b7deff", "#fff0c4"],
       "ships": ["#62e9f1", "#ffa1cb", "#a6a4ff", "#fbd078", "#88f3b0", "#f39385", "#93b9ff", "#e6a5ff"],
+      "fileTiers": {
+        "tiny": { "label": "Asteroid", "detail": 0, "form": "asteroid", "rings": "none" },
+        "small": { "label": "Rocky planet", "detail": 1, "rings": "none" },
+        "medium": { "label": "Planet", "detail": 1, "rings": "seeded" },
+        "large": { "label": "Ringed planet", "detail": 2, "rings": "always" }
+      },
+      "directoryClasses": {
+        "top-level": { "label": "Region", "palette": 2 },
+        "nested": { "label": "Cluster", "palette": 1 },
+        "deep": { "label": "Star system", "palette": 0 }
+      },
       "planets": {
         "code": { "color": "#79a9ff", "extensions": ["js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "go", "rs", "java", "rb", "php", "c", "cpp", "cs", "sh", "swift", "kt"] },
         "data": { "color": "#72e2ce", "extensions": ["json", "yml", "yaml", "toml", "xml", "csv", "sql", "ini", "lock"] },

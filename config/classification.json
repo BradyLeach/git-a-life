@@ -1,0 +1,19 @@
+{
+  "files": {
+    "unknownTier": "medium",
+    "tiers": [
+      { "id": "tiny", "minBytes": 0, "diameter": 0.42 },
+      { "id": "small", "minBytes": 1024, "diameter": 0.62 },
+      { "id": "medium", "minBytes": 16384, "diameter": 0.8 },
+      { "id": "large", "minBytes": 131072, "diameter": 1.12 }
+    ]
+  },
+  "directories": {
+    "depths": [
+      { "id": "top-level", "minDepth": 1 },
+      { "id": "nested", "minDepth": 2 },
+      { "id": "deep", "minDepth": 4 }
+    ],
+    "overrides": []
+  }
+}
