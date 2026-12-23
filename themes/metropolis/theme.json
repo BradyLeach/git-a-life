@@ -1,0 +1,75 @@
+{
+  "name": "Metropolis",
+  "entities": {
+    "repository": "region",
+    "directory": "district",
+    "file": "building",
+    "contributor": "vehicle"
+  },
+  "directoryClasses": { "top-level": "city", "nested": "district", "deep": "neighbourhood" },
+  "fileTiers": {
+    "tiny": ["stall", "shed"],
+    "small": ["house"],
+    "medium": ["commercial"],
+    "large": ["skyscraper"]
+  },
+  "layout": {
+    "plotPitch": 0.75,
+    "spacing": { "highway": 2, "arterial": 1.375, "street": 0.875 },
+    "buildingSetback": 0.075,
+    "lotGap": 0.04,
+    "anchorScale": 0.48,
+    "buildings": {
+      "unknownBytes": 4096,
+      "sizeUnitBytes": 64,
+      "maxBytes": 1048576,
+      "footprint": [0.35, 0.86],
+      "footprintAspect": 0.82,
+      "height": [0.12, 4.8],
+      "heightExponent": 1.6
+    },
+    "vehicleScale": 0.72
+  },
+  "roads": {
+    "highway": { "width": 0.56, "color": "#29363b" },
+    "arterial": { "width": 0.44, "color": "#35484b" },
+    "street": { "width": 0.34, "color": "#415455" },
+    "footpath": { "width": 0.06, "color": "#afaba0" }
+  },
+  "streetLinks": { "maxLength": 2.75, "minSaving": 0.58, "detourRatio": 1.38, "streetsPerLink": 5 },
+  "accent": "#83dace",
+  "background": "#c4ded9",
+  "art": {
+    "grass": "#86a866",
+    "park": "#9aba70",
+    "paving": "#c4b9a2",
+    "marking": "#f3e5c7",
+    "glass": "#487580",
+    "trim": "#f0e1c7",
+    "sun": "#ffe4bc",
+    "sky": "#deecf6",
+    "bounce": "#96a878",
+    "districts": [
+      { "walls": ["#d78663", "#edbc91", "#f3ddae"], "roof": "#ad563b", "accent": "#456c61" },
+      { "walls": ["#e2ca9a", "#faf0d3", "#b7cbb4"], "roof": "#577586", "accent": "#46796f" },
+      { "walls": ["#b87259", "#d99d74", "#eac9a4"], "roof": "#6a584f", "accent": "#416276" },
+      { "walls": ["#e1b560", "#efcf91", "#e7dbb6"], "roof": "#916b49", "accent": "#58815f" },
+      { "walls": ["#a7c5bd", "#e2e3cd", "#a9b7c0"], "roof": "#4d6872", "accent": "#bb785b" }
+    ]
+  },
+  "camera": { "direction": [1, 1.25, 1.5], "fitPadding": 1.2 },
+  "legend": ["region", "city", "district", "neighbourhood", "building", "vehicle"],
+  "models": {
+    "region": { "label": "Metropolitan region", "color": "#314e55" },
+    "city": { "label": "City", "color": "#527b73" },
+    "district": { "label": "District", "color": "#638f82", "alternateColor": "#467169" },
+    "neighbourhood": { "label": "Neighbourhood", "color": "#85a391", "alternateColor": "#587b71" },
+    "building": { "label": "Building", "color": "#e9ceb1" },
+    "stall": { "label": "Street stall", "color": "#e9ceb1" },
+    "shed": { "label": "Shed", "color": "#bb9e79" },
+    "house": { "label": "House", "color": "#dfab85" },
+    "commercial": { "label": "Commercial building", "color": "#e2cbb0" },
+    "skyscraper": { "label": "Skyscraper", "color": "#f6e2be" },
+    "vehicle": { "label": "Construction vehicle", "color": "#f4b657", "dimensions": [0.43, 0.3, 0.78] }
+  }
+}

@@ -59,6 +59,16 @@ h1 { font-size: clamp(20px, 2.2vw, 27px); font-weight: 650; letter-spacing: -0.0
 .scene-meta { display: flex; gap: 8px; margin-top: 3px; font-variant-numeric: tabular-nums; }
 #theme-name { color: var(--accent); }
 
+:root[data-theme='metropolis'] .toolbar h1 { color: #18332d; }
+:root[data-theme='metropolis'] :is(.scene-meta, #camera-status) { color: #324f45; }
+:root[data-theme='metropolis'] #theme-name { color: #145b48; }
+:root[data-theme='metropolis'] #navigation {
+  padding: 2px 8px;
+  color: #e7efe9;
+  background: #192d27df;
+  border-radius: 5px;
+}
+
 .footer {
   bottom: clamp(12px, 3vh, 28px);
   display: grid;

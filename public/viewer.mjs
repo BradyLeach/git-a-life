@@ -35,11 +35,16 @@ function showStatus(text, error = false) {
   status.toggleAttribute('data-error', error);
 }
 
-function setup() {
+async function setup() {
   const canvas = element('viewport');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const spiralPreview = new URLSearchParams(window.location.search).get('layout') === 'spiral-preview';
-  const theme = createGalaxyTheme({ spiralPreview });
+  const params = new URLSearchParams(window.location.search);
+  const metropolis = params.get('theme') === 'metropolis';
+  const spiralPreview = !metropolis && params.get('layout') === 'spiral-preview';
+  const theme = metropolis
+    ? (await import('/themes/metropolis/index.mjs')).createMetropolisTheme()
+    : createGalaxyTheme({ spiralPreview });
+  if (metropolis) document.documentElement.dataset.theme = 'metropolis';
   const view = createRenderer(canvas, theme.scene, {
     reducedMotion: () => reducedMotion.matches,
     bottomOverlay: document.querySelector('.footer'),
@@ -319,7 +324,7 @@ function activeEntities({ repository, directories, files, contributors }) {
 }
 
 try {
-  setup();
+  await setup();
 } catch (error) {
   console.error(error);
   showStatus('Could not open the 3D viewer. Check that WebGL 2 is enabled.', true);

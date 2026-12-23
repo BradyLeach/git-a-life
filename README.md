@@ -39,6 +39,8 @@ Open `http://192.168.1.10:4173` on the other device. Set `GIT_A_LIFE_PORT` to ch
 
 Galaxy maps repositories to galaxies, directories to star systems, files to planets, and contributors to ships. The viewer honors the browser's reduced-motion preference.
 
+Append `?theme=metropolis` to open Metropolis. Directory anchors branch from their Git parents through highways, arterial roads, and local streets. Files occupy street-front lots sized at construction, grow taller in place, and connect to the road by footpath. Growth fills available frontage on both sides before extending a street. Select a building or a directory anchor to inspect it. Tune hierarchy spacing, setbacks, and road widths in [Metropolis's theme configuration](themes/metropolis/theme.json).
+
 ## Configure classification
 
 The [default rules](config/classification.json) classify files by committed blob size and directories by depth and descendant count. Galaxy uses file tiers for asteroids and planets, directory classes for regions, clusters, and star systems, and directory magnitude tiers for star size and brightness. Click an entity to inspect its tier.

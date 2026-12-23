@@ -7,16 +7,18 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 /**
  * @typedef {import('three').Object3D} Object3D
  * @typedef {{content: Object3D, focus?: Object3D, backdrop?: Object3D, lighting?: Object3D,
- *   background?: string, cameraOptions?: {direction?: number[], fov?: number, far?: number,
+ *   background?: string, fog?: import('three').Fog, shadows?: boolean,
+ *   prepareFrame?: (camera: PerspectiveCamera, height: number) => void,
+ *   cameraOptions?: {direction?: number[], fov?: number, far?: number,
  *   fitPadding?: number, farPadding?: number, focusSeconds?: number,
  *   chase?: {tetherDistance?: number, offset?: [number, number], lookAhead?: number,
  *     stretch?: number, turnDegrees?: number, damping?: {offsetSeconds?: number, turnSeconds?: number}}},
- *   selectable?: {objects: () => Object3D[], get: (id: string) => Object3D | undefined}}} Presentation
+ *   selectable?: {meshPicking?: boolean, objects: () => Object3D[], get: (id: string) => Object3D | undefined}}} Presentation
  */
 
 /** @param {HTMLCanvasElement} canvas @param {Presentation} presentation */
 export function createRenderer(canvas, presentation, { reducedMotion = () => false, bottomOverlay } = {}) {
-  const { content, focus = content, backdrop, lighting, selectable,
+  const { content, focus = content, backdrop, lighting, selectable, fog, shadows, prepareFrame,
     background = '#10161e', cameraOptions = {} } = presentation;
   const { direction = [8, 6, 11], fov = 42, far = 1000, fitPadding = 1.3,
     farPadding = 1.12, focusSeconds = 0.9, chase = {} } = cameraOptions;
@@ -30,8 +32,10 @@ export function createRenderer(canvas, presentation, { reducedMotion = () => fal
   }
   const turnLimit = turnDegrees * Math.PI / 180;
   const renderer = new WebGLRenderer({ canvas, antialias: true });
+  if (shadows) renderer.shadowMap.enabled = true;
   const scene = new Scene();
   scene.background = new Color(background);
+  if (fog) scene.fog = fog;
   scene.add(content);
   if (backdrop) scene.add(backdrop);
   if (lighting) scene.add(lighting);
@@ -66,6 +70,7 @@ export function createRenderer(canvas, presentation, { reducedMotion = () => fal
   const worldBounds = new Box3();
   const visibleBounds = new Sphere();
   const incoming = new Box3();
+  const objectBounds = new Box3();
   const corner = new Vector3();
   const destination = new Vector3();
   const aim = new Vector3();
@@ -76,6 +81,7 @@ export function createRenderer(canvas, presentation, { reducedMotion = () => fal
   const faceForward = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
   function boundsFor(object) {
+    if (selectable?.meshPicking) return objectBounds.setFromObject(object).getBoundingSphere(sphere);
     object.getWorldPosition(sphere.center);
     sphere.radius = Math.abs(object.scale.x) / 2;
     return sphere;
@@ -98,6 +104,7 @@ export function createRenderer(canvas, presentation, { reducedMotion = () => fal
       marker.quaternion.copy(camera.quaternion);
       marker.scale.setScalar(radius * 1.28);
     }
+    prepareFrame?.(camera, canvas.clientHeight);
     renderer.render(scene, camera);
     for (const observe of observers) observe(camera.position, controls.target);
   };
@@ -282,6 +289,11 @@ export function createRenderer(canvas, presentation, { reducedMotion = () => fal
       if (!width || !height) return undefined;
       pointer.set((x - left) * 2 / width - 1, 1 - (y - top) * 2 / height);
       raycaster.setFromCamera(pointer, camera);
+      if (selectable.meshPicking) {
+        raycaster.near = camera.near;
+        raycaster.far = camera.far;
+        return raycaster.intersectObjects(selectable.objects(), false)[0]?.object.name;
+      }
       let closest = camera.far;
       let id;
       for (const object of selectable.objects()) {
