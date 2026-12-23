@@ -12,7 +12,17 @@ function smooth(t) {
   return t * t * (3 - 2 * t);
 }
 
-export function createLifecycle(seed, glow, { seconds, colors }) {
+export function movementLift(effect, from, to) {
+  return effect === 'migrate' ? Math.min(4, from.distanceTo(to) * 0.27) : 0;
+}
+
+export function sampleMovement(from, to, t, lift, result) {
+  result.lerpVectors(from, to, smooth(t));
+  result.y += lift * Math.sin(Math.PI * t);
+  return result;
+}
+
+export function createLifecycle(seed, glow, { colors }) {
   const group = new Group();
   const exiting = new Group();
   exiting.name = 'Departing entities';
@@ -35,14 +45,20 @@ export function createLifecycle(seed, glow, { seconds, colors }) {
   const tracks = [];
   const bursts = [];
   const colorByEffect = new Map(Object.entries(colors).map(([effect, color]) => [effect, new Color(color)]));
+  const progressAt = (now, { start, duration }) => now - start + 1e-9 >= duration
+    ? 1 : Math.max(0, (now - start) / duration);
 
-  function track(pose, finish) {
-    tracks.push({ pose, finish });
-    pose(0);
+  function track(timing, pose, finish) {
+    const progress = progressAt(timing.now, timing);
+    if (progress >= 1) finish();
+    else {
+      tracks.push({ timing, pose, finish });
+      pose(progress);
+    }
   }
 
-  function burst(effect, id, commitId, position, scale) {
-    if (bursts.length >= effectLimit) return;
+  function burst(effect, id, commitId, position, scale, timing) {
+    if (bursts.length >= effectLimit || progressAt(timing.now, timing) >= 1) return;
     const random = seededRandom(`${seed}:${commitId}:${id}:${effect}`);
     const motes = Array.from({ length: particlesPerEffect }, () => ({
       azimuth: random() * 2 * Math.PI,
@@ -50,7 +66,7 @@ export function createLifecycle(seed, glow, { seconds, colors }) {
       radius: scale * (0.42 + random() * 0.76),
       brightness: 0.45 + random() * 0.55,
     }));
-    bursts.push({ effect, position: [...position], color: colorByEffect.get(effect), motes });
+    bursts.push({ timing, effect, position: [...position], color: colorByEffect.get(effect), motes });
   }
 
   function finish() {
@@ -64,71 +80,74 @@ export function createLifecycle(seed, glow, { seconds, colors }) {
     group,
     finish,
     burst,
-    enter(effect, object, scale) {
-      track((t) => {
+    get active() { return tracks.length > 0 || bursts.length > 0; },
+    enter(effect, object, scale, timing, moved) {
+      track(timing, (t) => {
         const fadeIn = effect === 'ignite' ? 1 - (1 - t) ** 4 : smooth(t);
         const flare = effect === 'ignite' ? Math.sin(Math.PI * t) * 0.23 : 0;
         object.scale.setScalar(scale * (0.035 + fadeIn * 0.965 + flare));
-      }, () => object.scale.setScalar(scale));
+        moved();
+      }, () => {
+        object.scale.setScalar(scale);
+        moved();
+      });
     },
-    exit(effect, object) {
+    exit(effect, object, timing, moved, remove) {
       const scale = object.scale.x;
       const yaw = object.rotation.y;
       exiting.add(object);
-      track((t) => {
-        const contraction = effect === 'collapse' ? (1 - t) ** 2.6 : 1 - smooth(t);
+      track(timing, (t) => {
+        const contraction = (1 - t) ** (effect === 'collapse' ? 2.6 : 1.65);
         object.scale.setScalar(scale * contraction);
         object.rotation.y = yaw + t * 1.25;
-      }, () => object.removeFromParent());
+        moved();
+      }, remove);
     },
-    planet(effect, object, before, after, fromYaw, toYaw, scale) {
-      const from = new Vector3().fromArray(before);
-      const to = new Vector3().fromArray(after);
-      const moving = effect === 'migrate';
-      const lift = moving ? Math.min(4, from.distanceTo(to) * 0.27) : 0;
-      track((t) => {
+    transition(effect, object, { position, scale }, yaw, timing, moved) {
+      const from = object.position.clone();
+      const to = new Vector3().fromArray(position);
+      const fromScale = object.scale.x;
+      const fromYaw = object.rotation.y;
+      const deltaYaw = yaw === undefined ? 0 : Math.atan2(Math.sin(yaw - fromYaw), Math.cos(yaw - fromYaw));
+      const lift = movementLift(effect, from, to);
+      const pulse = effect === 'visit' ? 0.16 : effect ? 0.09 : 0;
+      track(timing, (t) => {
         const progress = smooth(t);
         const flourish = Math.sin(Math.PI * t);
-        if (moving) {
-          object.position.lerpVectors(from, to, progress);
-          object.position.y += lift * flourish;
-        }
-        object.rotation.y = fromYaw + (toYaw - fromYaw) * progress + (effect === 'rename' ? 1.4 * flourish : 0);
-        object.scale.setScalar(scale * (1 + flourish * (effect === 'visit' ? 0.16 : 0.09)));
+        sampleMovement(from, to, t, lift, object.position);
+        object.rotation.y = fromYaw + deltaYaw * progress + (effect === 'rename' ? 1.4 * flourish : 0);
+        object.scale.setScalar((fromScale + (scale - fromScale) * progress) * (1 + flourish * pulse));
+        moved();
       }, () => {
         object.position.copy(to);
-        object.rotation.y = toYaw;
+        object.rotation.y = yaw ?? fromYaw;
         object.scale.setScalar(scale);
+        moved();
       });
     },
-    ship(object, ship, planet) {
-      const from = new Vector3().fromArray(ship.position);
-      const destination = new Vector3().fromArray(planet.position);
-      const bearing = from.clone().sub(destination);
-      const distance = bearing.length();
-      const clearance = (ship.scale + planet.scale) * 0.5 + 0.35;
-      if (distance <= clearance) return;
-      const waypoint = destination.addScaledVector(bearing, clearance / distance);
-      waypoint.y += 0.24;
-      track((t) => {
-        const approach = Math.min(t / 0.43, 1);
-        const departure = Math.max((t - 0.6) / 0.4, 0);
-        object.position.lerpVectors(from, waypoint, smooth(approach) * (1 - smooth(departure)));
-      }, () => object.position.copy(from));
-    },
-    tick(secondsElapsed) {
-      if (secondsElapsed >= seconds) {
-        finish();
-        return false;
+    tick(now) {
+      let active = 0;
+      for (const animation of tracks) {
+        const t = progressAt(now, animation.timing);
+        if (t >= 1) animation.finish();
+        else {
+          if (now !== animation.timing.now) animation.pose(t);
+          tracks[active++] = animation;
+        }
       }
-      const t = secondsElapsed / seconds;
-      for (const { pose } of tracks) pose(t);
+      tracks.length = active;
 
       let index = 0;
-      for (const { effect, position, color, motes } of bursts) {
+      let pending = 0;
+      for (const burst of bursts) {
+        const { timing, effect, position, color, motes } = burst;
+        const t = progressAt(now, timing);
+        if (t >= 1) continue;
+        bursts[pending++] = burst;
         const inward = effect === 'form' || effect === 'collapse';
         const distance = inward ? (1 - t) ** 1.5 : 0.18 + smooth(t) * 1.72;
-        const brightness = Math.sin(Math.PI * t) * (inward ? 0.83 : 1);
+        const brightness = burst.effect === 'disintegrate' ? Math.sin(Math.PI * t ** 0.53) * 1.55
+          : Math.sin(Math.PI * t) * (inward ? 0.83 : 1);
         for (const mote of motes) {
           const angle = mote.azimuth + (effect === 'form' ? t * 2.6 : t * 0.32);
           const radius = mote.radius * distance;
@@ -138,9 +157,12 @@ export function createLifecycle(seed, glow, { seconds, colors }) {
           tints.setXYZ(index++, color.r * light, color.g * light, color.b * light);
         }
       }
+      bursts.length = pending;
       geometry.setDrawRange(0, index);
-      positions.needsUpdate = true;
-      tints.needsUpdate = true;
+      if (index) {
+        positions.needsUpdate = true;
+        tints.needsUpdate = true;
+      }
       particles.visible = index > 0;
       return tracks.length > 0 || index > 0;
     },

@@ -25,11 +25,18 @@
           <p class="scene-meta"><span id="theme-name"></span><span id="entity-count">0 entities</span></p>
         </div>
         <div class="camera-actions">
+          <button id="follow-contributor" type="button" aria-pressed="false" disabled>Follow contributor</button>
+          <button id="minimap-toggle" type="button" aria-expanded="false" aria-controls="minimap" disabled>Minimap</button>
           <button id="fit" type="button" disabled>Fit view</button>
           <button id="fullscreen" type="button" hidden>Fullscreen</button>
           <p id="camera-status" role="status"></p>
         </div>
       </header>
+
+      <aside id="minimap" aria-label="Repository overview" hidden>
+        <canvas id="minimap-canvas" width="224" height="164" tabindex="0"
+          aria-label="Repository minimap. Click a marker to focus or empty space to recenter. Use arrow keys and Enter to navigate."></canvas>
+      </aside>
 
       <aside id="inspector" aria-label="Selected entity" hidden>
         <div class="inspector-title">
@@ -41,6 +48,7 @@
           <dt hidden>Representation</dt><dd id="selection-representation" hidden></dd>
           <dt hidden>File size</dt><dd id="selection-size" hidden></dd>
           <dt hidden>Tier</dt><dd id="selection-tier" hidden></dd>
+          <dt hidden>Descendants</dt><dd id="selection-descendants" hidden></dd>
           <dt hidden>Depth</dt><dd id="selection-depth" hidden></dd>
           <dt hidden>Class</dt><dd id="selection-class" hidden></dd>
           <dt hidden>Domain</dt><dd id="selection-domain" hidden></dd>

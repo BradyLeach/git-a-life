@@ -12,6 +12,7 @@
   "spatial": {
     "minimumSeparation": 0.15,
     "scales": { "repository": 3.3, "directory": 1.45, "file": 0.8, "contributor": 1.15 },
+    "directoryDiameters": { "small": 1.45, "medium": 2.2, "large": 3.3, "major": 4.75 },
     "placement": { "file": "orbits", "contributor": "flightPaths" }
   },
   "composition": {
@@ -19,20 +20,39 @@
     "orbitSpacing": 1.85,
     "systemGap": 8,
     "clusterGap": 19,
-    "regionGap": 38,
+    "regionGap": 24,
     "armCount": 3,
     "armPitch": 760,
     "armWidth": 12,
-    "armStep": 29,
-    "coreRadius": 40,
+    "armStep": 20,
+    "coreRadius": 22,
     "verticalSpread": 72,
     "systemThickness": 24,
     "maxOrbitInclination": 36,
     "clusterAspect": 1.65,
-    "regionAspect": 1.45
+    "regionAspect": 1.45,
+    "preview": { "armWidth": 156, "clusterAspect": 2.9 }
   },
   "animation": {
     "seconds": 0.82,
+    "timing": { "sourceSecondsPerSecond": 1800, "minSeconds": 0.8, "maxSeconds": 3.2, "firstSeconds": 1.6 },
+    "sequence": { "maxStartsPerFrame": 96 },
+    "activity": {
+      "maxStops": 3,
+      "approachSeconds": 0.38,
+      "flightSpeed": 95,
+      "legSeconds": [0.26, 0.9],
+      "turnSpeed": 8.5,
+      "clearance": 0.35,
+      "trailSeconds": 4.8,
+      "sampleSeconds": 0.035,
+      "trailCapacity": 512
+    },
+    "attack": {
+      "maxShots": 1024, "standoff": 4.8, "travelFraction": 0.38, "maxTravelSeconds": 0.28,
+      "boltLength": 3.1, "beamRange": 16, "boltWidth": 0.135, "muzzle": [0, 0.14, 0.39], "color": "#ffb568", "coreColor": "#fff4d8",
+      "impactRadius": 1.15, "intensity": 1.7
+    },
     "colors": {
       "ignite": "#ffe0ad",
       "form": "#83b7ff",
@@ -48,20 +68,73 @@
       "name": "Low-poly",
       "background": "#080d1d",
       "accent": "#a9c9ff",
-      "orbitColor": "#6b91d3",
-      "camera": { "direction": [1, 1.02, 1.46], "fov": 43, "fitPadding": 1.12, "far": 1600 },
-      "stars": ["#ffd69e", "#ffad83", "#b7deff", "#fff0c4"],
+      "camera": {
+        "direction": [1, 1.02, 1.46], "fov": 43, "fitPadding": 1.12, "far": 1600,
+        "chase": {
+          "tetherDistance": 13.8, "offset": [0, 2.46], "lookAhead": 1.4,
+          "stretch": 0.12, "turnDegrees": 5,
+          "damping": { "offsetSeconds": 0.2, "turnSeconds": 0.14 }
+        }
+      },
+      "sky": {
+        "cloudColors": ["#28657e", "#613d7c"],
+        "intensity": 1.15,
+        "starColors": ["#95b9ed", "#b5caff", "#e6d5c5", "#a5e5f3"],
+        "starLayers": [
+          { "count": 3400, "size": 2.1, "opacity": 0.52 },
+          { "count": 650, "size": 3.6, "opacity": 0.63 },
+          { "count": 70, "size": 6.5, "opacity": 0.78 }
+        ]
+      },
+      "blackHole": {
+        "radius": 1.72, "minimumHeight": 0.057, "horizon": 0.265, "discRadius": 0.85,
+        "lensStrength": 0.057, "intensity": 1.35, "tilt": 25, "rotationSpeed": 0.27,
+        "hot": "#fff0cf", "ember": "#f78242"
+      },
+      "lighting": {
+        "sky": "#c2dafa", "ground": "#55507d", "fill": 0.92,
+        "keyColor": "#fff1dc", "keyIntensity": 2.5, "keyDirection": [3, 5, 4]
+      },
+      "stars": {
+        "palette": ["#ffc081", "#83dcff", "#bdacff", "#87efd8", "#ffaba5", "#b5c8ff"],
+        "sizeVariation": 0.07,
+        "haloOpacity": 0.89,
+        "magnitudeBrightness": { "small": 0.65, "medium": 0.77, "large": 0.9, "major": 1 },
+        "haloFalloff": 1.85,
+        "minimumHaloHeight": 0.0115,
+        "granulation": 0.56, "detailFade": [0.012, 0.048], "detailDistance": 28
+      },
+      "guides": {
+        "orbits": { "color": "#7aa5d5", "opacity": 0.3, "fade": [0.018, 0.12] },
+        "links": { "color": "#8eb6bb", "opacity": 0.23, "fade": [0.047, 0.17] }
+      },
       "ships": ["#62e9f1", "#ffa1cb", "#a6a4ff", "#fbd078", "#88f3b0", "#f39385", "#93b9ff", "#e6a5ff"],
+      "hull": {
+        "metal": "#a2b2c9", "panel": "#334963", "canopy": "#87cdef",
+        "roughness": 0.37, "engineGlow": 0.9
+      },
+      "worlds": {
+        "terrainContrast": 0.82,
+        "surfaceFade": [0.008, 0.032],
+        "cloudStrength": 0.67,
+        "oceanColor": "#294d8e", "landColor": "#f1ba80", "iceColor": "#c3e6f3", "lavaColor": "#ff643c",
+        "atmosphereColor": "#adcfff",
+        "atmosphereStrength": 0.62,
+        "atmosphereFade": [0.009, 0.075],
+        "moonColor": "#bdc8dc",
+        "moonFade": [0.0025, 0.006],
+        "ringBands": [[0.355, 0.375, 0.34], [0.38, 0.435, 0.74], [0.442, 0.467, 0.48], [0.474, 0.49, 0.26]]
+      },
       "fileTiers": {
-        "tiny": { "label": "Asteroid", "detail": 0, "form": "asteroid", "rings": "none" },
-        "small": { "label": "Rocky planet", "detail": 1, "rings": "none" },
-        "medium": { "label": "Planet", "detail": 1, "rings": "seeded" },
-        "large": { "label": "Ringed planet", "detail": 2, "rings": "always" }
+        "tiny": { "label": "Asteroid", "detail": 0, "form": "asteroid", "ringChance": 0, "moons": [0, 0] },
+        "small": { "label": "Rocky planet", "detail": 1, "ringChance": 0, "moons": [0, 0] },
+        "medium": { "label": "Planet", "detail": 1, "ringChance": 0.32, "moons": [0, 1] },
+        "large": { "label": "Ringed planet", "detail": 2, "ringChance": 1, "moons": [1, 2] }
       },
       "directoryClasses": {
-        "top-level": { "label": "Region", "palette": 2 },
-        "nested": { "label": "Cluster", "palette": 1 },
-        "deep": { "label": "Star system", "palette": 0 }
+        "top-level": { "label": "Region", "coreSize": 1.08, "haloSize": 1.72 },
+        "nested": { "label": "Cluster", "coreSize": 1, "haloSize": 1.59 },
+        "deep": { "label": "Star system", "coreSize": 0.94, "haloSize": 1.49 }
       },
       "planets": {
         "code": { "color": "#79a9ff", "extensions": ["js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "go", "rs", "java", "rb", "php", "c", "cpp", "cs", "sh", "swift", "kt"] },
@@ -72,7 +145,7 @@
         "other": { "color": "#9dbcd6", "extensions": [] }
       },
       "legend": [
-        { "label": "Galaxy", "color": "#b6b5ff" },
+        { "label": "Black hole", "color": "#ffae75" },
         { "label": "Star system", "color": "#ffd69e" },
         { "label": "Planet", "color": "#79a9ff" },
         { "label": "Spaceship", "color": "#62e9f1" }

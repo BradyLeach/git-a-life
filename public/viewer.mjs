@@ -1,4 +1,4 @@
-import { createHistoryNavigator, filterTimeline, indexTimeline } from '/src/playback.mjs';
+import { createAnimationClock, createCommitTiming, createHistoryNavigator, filterTimeline, indexTimeline } from '/src/playback.mjs';
 import { createEntityClassifier } from '/src/classification.mjs';
 import { createRenderer } from '/src/renderer.mjs';
 import { SpatialEngine } from '/src/spatial-engine.mjs';
@@ -36,12 +36,18 @@ function showStatus(text, error = false) {
 }
 
 function setup() {
-  const canvas = document.querySelector('canvas');
-  const theme = createGalaxyTheme();
-  const view = createRenderer(canvas, theme.scene);
-  const camera = setupCamera(canvas, view, theme.describe);
-  document.title = `Git a life · ${theme.name}`;
-  element('theme-name').textContent = theme.name;
+  const canvas = element('viewport');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const spiralPreview = new URLSearchParams(window.location.search).get('layout') === 'spiral-preview';
+  const theme = createGalaxyTheme({ spiralPreview });
+  const view = createRenderer(canvas, theme.scene, {
+    reducedMotion: () => reducedMotion.matches,
+    bottomOverlay: document.querySelector('.footer'),
+  });
+  const camera = setupCamera(canvas, view, theme.describe, { accent: theme.accent, navigation: theme.scene.navigation });
+  const themeName = spiralPreview ? `${theme.name} · Spiral preview` : theme.name;
+  document.title = `Git a life · ${themeName}`;
+  element('theme-name').textContent = themeName;
   document.documentElement.style.setProperty('--accent', theme.accent);
   const legend = element('legend');
   for (const { label, color } of theme.legend) {
@@ -66,7 +72,8 @@ function setup() {
   const rangeFrom = element('range-from');
   const rangeTo = element('range-to');
   const rangeMessage = element('range-message');
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const clock = createAnimationClock();
+  const commitDuration = createCommitTiming(theme.playbackTiming);
 
   let index = [];
   let visible = [];
@@ -78,6 +85,8 @@ function setup() {
   let positions;
   let abort;
   let timer;
+  let nextCommitAt = 0;
+  let stepRequested = false;
   let busy = false;
   let playing = false;
   let disposed = false;
@@ -86,8 +95,8 @@ function setup() {
     const available = visible.length > 0;
     const next = available && current + 1 < visible.length;
     play.textContent = playing ? 'Pause' : 'Play';
-    play.disabled = !playing && (busy || !next);
-    step.disabled = busy || playing || !next;
+    play.disabled = !playing && (busy || (!next && !theme.transitioning));
+    step.disabled = busy || playing || stepRequested || !next;
     restart.disabled = busy;
     latest.disabled = busy || !available || (visible.length === index.length && current === visible.length - 1);
     speed.disabled = !available;
@@ -102,7 +111,32 @@ function setup() {
 
   function stop() {
     clearTimeout(timer);
+    timer = undefined;
+    stepRequested = false;
     playing = false;
+  }
+
+  function pause() {
+    stop();
+    clock.pause();
+    camera.suspendFollow();
+    view.present();
+  }
+
+  function presentAnimation() {
+    camera.resumeFollow();
+    view.present(() => {
+      const wasTransitioning = theme.transitioning;
+      const active = theme.tick(clock.time());
+      if (stepRequested && !theme.transitioning) {
+        stepRequested = false;
+        void go(current + 1, { animate: true });
+      }
+      if (playing && timer === undefined) schedule();
+      if (!active && !playing) clock.pause();
+      if (wasTransitioning && !theme.transitioning && !playing) syncControls();
+      return active;
+    });
   }
 
   function placeFrame(frame, snapshot) {
@@ -112,7 +146,7 @@ function setup() {
     if (frame.position % 20 === 0) return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  async function go(slot, { animate = false, rewind = false, fit = false } = {}) {
+  async function go(slot, { animate = false, rewind = false, fit = false, auto = false } = {}) {
     if (busy || disposed || !visible[slot]) return;
     busy = true;
     syncControls();
@@ -124,12 +158,18 @@ function setup() {
       const placements = positions.map((position) => ({ ...byId.get(position.id), ...position }));
       const { id, contributor, committedAt } = frame.commit;
       const contributorId = frame.updatedEntities.find(({ type }) => type === 'contributor')?.id;
-      const animated = theme.update(placements, { id, contributorId, changes: frame.commit.changes },
-        animate && adjacent && !reducedMotion.matches);
-      const multiplier = Number(speed.value);
-      camera.update(byId);
-      view.present(animated ? (seconds) => theme.tick(seconds * multiplier) : undefined);
-      if (fit) view.fit();
+      const motion = animate && adjacent && !reducedMotion.matches;
+      const running = playing || !auto;
+      if (motion && running) clock.resume();
+      const time = clock.time();
+      const duration = commitDuration(committedAt, index[frame.position - 2]?.committedAt);
+      const animated = theme.update(placements, { id, contributorId, changes: frame.commit.changes }, motion, time, duration);
+      nextCommitAt = time + duration;
+      view.setBounds(placements, motion);
+      camera.update(byId, placements, contributorId, running);
+      if (animated && running) presentAnimation();
+      else view.present();
+      if (fit) view.fit({ world: motion });
 
       current = slot;
       commitLabel.textContent = `Commit ${frame.position} · ${id.slice(0, 7)} · ${contributor.name}`;
@@ -138,30 +178,34 @@ function setup() {
       commitDate.title = new Date(committedAt).toISOString();
       entityCount.textContent = `${placements.length} ${placements.length === 1 ? 'entity' : 'entities'}`;
       const last = current === visible.length - 1;
-      if (last) stop();
+      if (last) {
+        stop();
+        if (!animated) clock.pause();
+      }
       showStatus(last ? (visible.length === index.length ? 'End of history' : 'End of range') : playing ? 'Playing' : 'Paused');
     } catch (error) {
-      stop();
+      pause();
       if (!disposed) showStatus(error.message || 'Playback failed.', true);
     } finally {
       busy = false;
       syncControls();
+      schedule();
     }
   }
 
-  function schedule(elapsed = 0) {
-    if (!playing) return;
-    const delay = theme.animationSeconds * 1000 / Number(speed.value);
-    timer = setTimeout(async () => {
-      const start = performance.now();
-      await go(current + 1, { animate: true });
-      schedule(performance.now() - start);
-    }, Math.max(0, delay - elapsed));
+  function schedule() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!playing || busy || theme.transitioning || current + 1 >= visible.length) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (playing) void go(current + 1, { animate: true, auto: true });
+    }, clock.delayUntil(nextCommitAt));
   }
 
   async function initialize() {
     busy = true;
-    stop();
+    pause();
     syncControls();
     showStatus('Loading timeline…');
     try {
@@ -202,25 +246,34 @@ function setup() {
       rangeMessage.textContent = 'There are no commits in this date range.';
       return;
     }
-    stop();
+    pause();
     rangeMessage.textContent = '';
     rangeFrom.value = from;
     rangeTo.value = to;
     range.open = false;
     visible = filtered;
     current = -1;
-    await go(atEnd ? visible.length - 1 : 0, { fit: atEnd });
+    await go(atEnd ? visible.length - 1 : 0);
   }
 
-  step.addEventListener('click', () => go(current + 1, { animate: true }));
+  step.addEventListener('click', () => {
+    if (theme.transitioning) {
+      stepRequested = true;
+      syncControls();
+      clock.resume();
+      presentAnimation();
+    } else {
+      void go(current + 1, { animate: true });
+    }
+  });
   restart.addEventListener('click', () => {
-    stop();
-    if (visible.length) void go(0, { rewind: true, fit: true });
+    pause();
+    if (visible.length) void go(0, { rewind: true });
     else void initialize();
   });
   latest.addEventListener('click', () => setRange('', '', true));
   timeline.addEventListener('input', () => {
-    stop();
+    pause();
     syncControls(true);
     showStatus('Paused');
   });
@@ -231,18 +284,19 @@ function setup() {
   });
   element('range-clear').addEventListener('click', () => setRange('', ''));
   speed.addEventListener('change', () => {
-    if (playing && !busy) {
-      clearTimeout(timer);
-      schedule();
-    }
+    clock.setRate(Number(speed.value));
+    schedule();
   });
   play.addEventListener('click', () => {
     if (playing) {
-      stop();
+      pause();
       showStatus('Paused');
     } else {
-      playing = true;
-      showStatus('Playing');
+      playing = current + 1 < visible.length;
+      stepRequested = false;
+      clock.resume();
+      if (playing) showStatus('Playing');
+      presentAnimation();
       schedule();
     }
     syncControls();
@@ -253,6 +307,7 @@ function setup() {
     stop();
     abort?.abort();
     void navigator?.close().catch(() => {});
+    camera.dispose();
     theme.dispose();
     view.dispose();
   });

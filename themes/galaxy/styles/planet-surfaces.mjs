@@ -3,76 +3,104 @@ import { DynamicDrawUsage, Group, InstancedMesh, Matrix4 } from 'three';
 export function createPlanetSurfaces() {
   const group = new Group();
   const batches = new Map();
+  const entries = new WeakMap();
+  const dirty = new Set();
   const local = new Matrix4();
   const worldToGroup = new Matrix4();
 
-  function remove(key, mesh) {
-    mesh.removeFromParent();
-    mesh.dispose();
-    batches.delete(key);
+  function mark(batch, index) {
+    batch.changed.add(index);
+    dirty.add(batch);
   }
 
-  function refresh() {
-    group.updateWorldMatrix(true, false);
-    worldToGroup.copy(group.matrixWorld).invert();
-    for (const [key, { mesh, surfaces }] of batches) {
-      let count = 0;
-      for (const surface of surfaces) {
-        // Departing planets detach from the scene when their animation ends.
-        if (!surface.parent?.parent) continue;
-        surface.updateWorldMatrix(true, false);
-        mesh.setMatrixAt(count, local.multiplyMatrices(worldToGroup, surface.matrixWorld));
-        surfaces[count++] = surface;
-      }
-      surfaces.length = count;
-      if (!count) {
-        remove(key, mesh);
-        continue;
-      }
-      mesh.count = count;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+  function release(batch) {
+    batch.mesh?.removeFromParent();
+    batch.mesh?.dispose();
+  }
+
+  function write(batch, index) {
+    const surface = batch.parts[index];
+    surface.updateWorldMatrix(true, false);
+    batch.mesh.setMatrixAt(index, local.multiplyMatrices(worldToGroup, surface.matrixWorld));
   }
 
   return {
     group,
-    /** @param {import('three').Mesh[]} surfaces */
-    update(surfaces) {
-      const groups = new Map();
-      for (const surface of surfaces) {
-        const key = `${surface.geometry.id}:${surface.material.id}`;
-        const matching = groups.get(key);
-        if (matching) matching.push(surface);
-        else groups.set(key, [surface]);
-      }
-      for (const [key, { mesh }] of batches) {
-        if (!groups.has(key)) remove(key, mesh);
-      }
-
-      for (const [key, matching] of groups) {
+    add(parts) {
+      for (const part of parts) {
+        const key = `${part.geometry.id}:${part.material.id}`;
         let batch = batches.get(key);
-        if (batch && batch.mesh.instanceMatrix.count < matching.length) {
-          remove(key, batch.mesh);
-          batch = undefined;
-        }
         if (!batch) {
-          const { geometry, material } = matching[0];
-          const capacity = 2 ** Math.ceil(Math.log2(matching.length));
-          const mesh = new InstancedMesh(geometry, material, capacity);
-          mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-          mesh.frustumCulled = false;
-          group.add(mesh);
-          batch = { mesh, surfaces: matching };
+          batch = { key, parts: [], changed: new Set(), mesh: undefined };
           batches.set(key, batch);
-        } else {
-          batch.surfaces = matching;
         }
+        const index = batch.parts.length;
+        batch.parts.push(part);
+        entries.set(part, { batch, index });
+        mark(batch, index);
       }
-      refresh();
     },
-    refresh,
+    move(parts) {
+      for (const part of parts) {
+        const { batch, index } = entries.get(part);
+        mark(batch, index);
+      }
+    },
+    remove(parts) {
+      for (const part of parts) {
+        const { batch, index } = entries.get(part);
+        const last = batch.parts.pop();
+        if (last !== part) {
+          batch.parts[index] = last;
+          entries.get(last).index = index;
+        }
+        entries.delete(part);
+        mark(batch, index);
+      }
+    },
+    flush() {
+      if (!dirty.size) return;
+      group.updateWorldMatrix(true, false);
+      worldToGroup.copy(group.matrixWorld).invert();
+      for (const batch of dirty) {
+        const count = batch.parts.length;
+        if (!count) {
+          release(batch);
+          batches.delete(batch.key);
+          continue;
+        }
+        if (!batch.mesh || batch.mesh.instanceMatrix.count < count) {
+          release(batch);
+          const { geometry, material } = batch.parts[0];
+          batch.mesh = new InstancedMesh(geometry, material, 2 ** Math.ceil(Math.log2(count)));
+          batch.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+          batch.mesh.frustumCulled = false;
+          group.add(batch.mesh);
+          for (let index = 0; index < count; index++) write(batch, index);
+          batch.mesh.instanceMatrix.needsUpdate = true;
+        } else {
+          const matrices = batch.mesh.instanceMatrix;
+          let first = count, last = -1;
+          for (const index of batch.changed) {
+            if (index >= count) continue;
+            write(batch, index);
+            first = Math.min(first, index);
+            last = Math.max(last, index);
+          }
+          if (last >= first) {
+            matrices.addUpdateRange(first * 16, (last - first + 1) * 16);
+            matrices.needsUpdate = true;
+          }
+        }
+        batch.mesh.count = count;
+        batch.changed.clear();
+      }
+      dirty.clear();
+    },
     dispose() {
-      for (const [key, { mesh }] of batches) remove(key, mesh);
+      for (const batch of batches.values()) release(batch);
+      batches.clear();
+      dirty.clear();
     },
   };
 }

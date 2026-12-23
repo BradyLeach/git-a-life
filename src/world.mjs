@@ -4,7 +4,8 @@
 /**
  * @typedef {{id: string, parentId: string | null, createdAt: string | null,
  *   modifiedAt: string | null, state: 'active' | 'deleted'}} Entity
- * @typedef {Entity & {type: 'repository' | 'directory' | 'file', path: string, sizeBytes?: number | null}} PathEntity
+ * @typedef {Entity & {type: 'repository' | 'directory' | 'file', path: string, sizeBytes?: number | null,
+ *   descendantFileCount?: number, descendantDirectoryCount?: number}} PathEntity
  * @typedef {Entity & {type: 'contributor', name: string, email: string}} Contributor
  * @typedef {{entity: PathEntity, childCount: number}} Directory
  */
@@ -18,7 +19,7 @@ export class World {
   /** @type {PathEntity} */
   #repository = {
     id: 'repository', type: 'repository', path: '', parentId: null,
-    createdAt: null, modifiedAt: null, state: 'active',
+    createdAt: null, modifiedAt: null, state: 'active', descendantFileCount: 0, descendantDirectoryCount: 0,
   };
 
   /** @type {Map<string, Directory>} */
@@ -50,6 +51,7 @@ export class World {
       const oldParent = parentPath(source.path);
       this.#files.delete(source.path);
       this.#directories.get(oldParent).childCount--;
+      this.#adjustDescendants(oldParent, 'descendantFileCount', -1);
       affectedPaths.add(oldParent);
     }
 
@@ -71,6 +73,7 @@ export class World {
           file.path = change.path;
           file.parentId = directory.entity.id;
           directory.childCount++;
+          this.#adjustDescendants(directoryPath, 'descendantFileCount', 1);
           this.#files.set(file.path, file);
           affectedPaths.add(directoryPath);
         }
@@ -163,11 +166,23 @@ export class World {
     const parent = this.#ensureDirectory(parentPath(path), commit, updated);
     const entity = this.#newPathEntity('directory', path, commit);
     entity.parentId = parent.entity.id;
+    entity.descendantFileCount = 0;
+    entity.descendantDirectoryCount = 0;
     const directory = { entity, childCount: 0 };
     this.#directories.set(path, directory);
     parent.childCount++;
+    this.#adjustDescendants(parent.entity.path, 'descendantDirectoryCount', 1);
     updated.add(entity);
     return directory;
+  }
+
+  /** @param {string} path @param {'descendantFileCount' | 'descendantDirectoryCount'} field @param {number} delta */
+  #adjustDescendants(path, field, delta) {
+    for (;;) {
+      this.#directories.get(path).entity[field] += delta;
+      if (!path) return;
+      path = parentPath(path);
+    }
   }
 
   /**
@@ -186,6 +201,7 @@ export class World {
         this.#directories.delete(path);
         path = parentPath(path);
         this.#directories.get(path).childCount--;
+        this.#adjustDescendants(path, 'descendantDirectoryCount', -1);
       }
     }
 

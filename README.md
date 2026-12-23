@@ -35,12 +35,13 @@ Open `http://192.168.1.10:4173` on the other device. Set `GIT_A_LIFE_PORT` to ch
 - **Play**, **Next commit**, and the speed control replay history. The timeline jumps to a commit.
 - **Date range** filters commits by inclusive UTC dates. Earlier changes still build the world. **Restart** returns to the range start, and **Latest** clears the range and frames the revision tip.
 - Drag to orbit, right-drag to pan, and scroll to zoom. Click or tap an entity to inspect it, then choose **Focus selection**. **Fit view** frames the full scene, and **Fullscreen** expands it when supported.
+- **Follow contributor** looks forward from behind and above the current author’s ship, keeping it low and centred in the view. Manual camera movement, focus, and map navigation return to free exploration. Open **Minimap** to see the full layout and live activity. Choose a marker to focus it or empty space to recenter. With the map focused, arrow keys move the map cursor and Enter navigates.
 
 Galaxy maps repositories to galaxies, directories to star systems, files to planets, and contributors to ships. The viewer honors the browser's reduced-motion preference.
 
 ## Configure classification
 
-The [default rules](config/classification.json) classify files by committed blob size and directories by depth. Galaxy uses file tiers for asteroids and planets, and directory classes for regions, clusters, and star systems. Click an entity to inspect its size or classification.
+The [default rules](config/classification.json) classify files by committed blob size and directories by depth and descendant count. Galaxy uses file tiers for asteroids and planets, directory classes for regions, clusters, and star systems, and directory magnitude tiers for star size and brightness. Click an entity to inspect its tier.
 
 Set `GIT_A_LIFE_CLASSIFICATION` to a JSON file on the server to override either set of rules. Omitted settings use the defaults. For example, this file classifies application source directories and their descendants as part of the `services` domain.
 
@@ -60,6 +61,7 @@ GIT_A_LIFE_CLASSIFICATION=/path/to/rules.json node bin/viewer.mjs /path/to/repos
 
 - File tiers have inclusive `minBytes` thresholds and a `diameter` in world units. Start at zero, list thresholds in increasing order, and set `unknownTier` to a configured tier. Missing sizes and non-regular files use that tier. A zero-byte file uses the zero-byte threshold.
 - Directory depth bands start at 1. A literal `prefix` matches a directory and its descendants on path-segment boundaries. A `pattern` matches the full repository-relative path, with `*` and `?` inside a segment and `**` matching zero or more segments. Overrides with more non-`**` segments win, then those with more literal segments. Ties use the first listed rule.
+- `directories.magnitudes` uses inclusive `minDescendants` thresholds starting at zero. Count every tracked descendant file and directory once, at any depth. Galaxy maps tier IDs to `spatial.directoryDiameters` and `styles.low-poly.stars.magnitudeBrightness` in its theme configuration.
 
 ## Tune Galaxy spacing
 

@@ -1,18 +1,21 @@
 import { SpatialEngine } from '../../src/spatial-engine.mjs';
 import { createGalaxyStrategies } from './layout.mjs';
 import { seededRandom } from './random.mjs';
+import { createSpiralPreview } from './spiral-preview.mjs';
 
 /**
  * @typedef {import('../../src/spatial-engine.mjs').SpatialEntity & {
- *   path?: string, depth?: number, directoryClass?: string, domainId?: string}} Entity
+ *   directoryClass?: string, directoryMagnitude?: string, domainId?: string}} Entity
  * @typedef {[number, number, number]} Point
  * @typedef {import('../../src/spatial-engine.mjs').Placement & {
  *   regionId?: string, clusterId?: string, orbitNormal?: Point}} Placement
- * @typedef {{id: string, radius: number}} Envelope
+ * @typedef {{id: string, radius: number, parentId?: string | null, anchor?: Point}} Envelope
+ * @typedef {{id: string, anchorId: string, parentId: string | null, parentSystemId: string | null,
+ *   systemIds: string[]}} Cluster
  * @typedef {{roles: Record<string, string>, orbitSpacing: number, systemGap: number, clusterGap: number,
  *   regionGap: number, armCount: number, armPitch: number, armWidth: number, armStep: number,
  *   coreRadius: number, verticalSpread: number, systemThickness?: number, maxOrbitInclination?: number,
- *   clusterAspect: number, regionAspect: number}} CompositionOptions
+ *   clusterAspect: number, regionAspect: number, preview?: {armWidth?: number, clusterAspect?: number}}} CompositionOptions
  */
 
 const turn = 2 * Math.PI;
@@ -103,11 +106,23 @@ function forgetRemoved(pool, active) {
 function groupSystems(entities, root, roles) {
   const systems = new Map([[root.id, [root]]]);
   const groups = new Map();
+  /** @type {Map<string, Map<string, Cluster>>} */
   const regions = new Map();
-  const directories = entities.filter(({ type }) => type === 'directory')
-    .sort((a, b) => directoryDepth(a) - directoryDepth(b) || byId(a, b));
+  const children = new Map();
+  let directoryCount = 0;
+  for (const entity of entities) {
+    if (entity.type !== 'directory') continue;
+    if (!children.has(entity.parentId)) children.set(entity.parentId, []);
+    children.get(entity.parentId).push(entity);
+    directoryCount++;
+  }
+  for (const siblings of children.values()) siblings.sort(byId);
+  const directories = [...(children.get(root.id) ?? [])];
 
   for (const directory of directories) {
+    if (directory.id === root.id || groups.has(directory.id)) {
+      throw new Error(`Invalid or duplicate Galaxy directory ID ${JSON.stringify(directory.id)}`);
+    }
     const parent = groups.get(directory.parentId);
     const role = roles[directory.directoryClass] ?? 'system';
     const domainId = directory.domainId ?? parent?.domainId;
@@ -116,16 +131,26 @@ function groupSystems(entities, root, roles) {
       : startsRegion ? JSON.stringify(['region', directory.id]) : parent.regionId;
     const sameRegion = parent?.regionId === regionId;
     const startsCluster = role === 'cluster' && (!sameRegion || !domainId || parent.role !== 'cluster');
-    const clusterId = startsCluster ? JSON.stringify(['cluster', directory.id])
-      : sameRegion ? parent.clusterId : JSON.stringify(['default', regionId]);
-    groups.set(directory.id, { regionId, clusterId, domainId, role });
+    const clusterId = startsCluster || !sameRegion ? JSON.stringify([startsCluster ? 'cluster' : 'default', directory.id])
+      : parent.clusterId;
+    // Domain IDs classify a branch. Its top-level ancestor chooses the spiral region.
+    const familyId = parent?.familyId ?? regionId;
+    groups.set(directory.id, { regionId, familyId, clusterId, domainId, role });
     systems.set(directory.id, [directory]);
 
-    if (!regions.has(regionId)) regions.set(regionId, new Map());
-    const clusters = regions.get(regionId);
-    if (!clusters.has(clusterId)) clusters.set(clusterId, []);
-    clusters.get(clusterId).push(directory.id);
+    if (!regions.has(familyId)) regions.set(familyId, new Map());
+    const clusters = regions.get(familyId);
+    if (!clusters.has(clusterId)) {
+      clusters.set(clusterId, {
+        id: clusterId, anchorId: directory.id,
+        parentId: parent?.clusterId ?? null, parentSystemId: parent ? directory.parentId : null,
+        systemIds: [],
+      });
+    }
+    clusters.get(clusterId).systemIds.push(directory.id);
+    for (const child of children.get(directory.id) ?? []) directories.push(child);
   }
+  if (directories.length !== directoryCount) throw new Error('Galaxy directories must descend from the repository root');
 
   for (const entity of entities) {
     if (entity.type === 'directory' || entity.id === root.id) continue;
@@ -133,12 +158,7 @@ function groupSystems(entities, root, roles) {
     if (!members) throw new Error(`Galaxy entity ${entity.id} has no owning system`);
     members.push(entity);
   }
-  return { systems, regions };
-}
-
-/** @param {Entity} entity */
-function directoryDepth(entity) {
-  return entity.depth ?? entity.path?.split('/').length ?? 1;
+  return { systems, regions, groups };
 }
 
 /** @param {number} gap @param {import('../../src/spatial-engine.mjs').PlacementStrategy} offsets */
@@ -153,8 +173,8 @@ function packingEngine(gap, offsets) {
 
 /** @param {Envelope[]} envelopes @param {string} centerId */
 function packingInput(envelopes, centerId) {
-  return envelopes.map(({ id, radius }) => ({
-    id, diameter: radius * 2, type: 'envelope', parentId: id === centerId ? null : centerId,
+  return envelopes.map(({ id, radius, parentId }) => ({
+    id, diameter: radius * 2, type: 'envelope', parentId: id === centerId ? null : parentId ?? centerId,
   }));
 }
 
@@ -164,25 +184,56 @@ function enclosingRadius(positions, radiusOf) {
     Math.max(radius, Math.hypot(...placement.position) + radiusOf(placement)), minimumRadius);
 }
 
+// Try both sides of the ancestor's bearing before spending clearance on a wider shell.
+function* anchoredOffsets(phase, clearance, step, axis) {
+  const spokes = 24;
+  for (let shell = 0; ; shell++) {
+    for (let spoke = 0; spoke < spokes; spoke++) {
+      const direction = spoke % 2 ? 1 : -1;
+      const angle = phase + direction * Math.ceil(spoke / 2) * turn / spokes;
+      const x = Math.cos(angle) * axis;
+      const z = Math.sin(angle) / axis;
+      const radius = clearance / Math.hypot(x, z) + shell * step;
+      yield [x * radius, 0, z * radius];
+    }
+  }
+}
+
 /** @param {string} seed @param {number} gap @param {number} aspect
  * @param {string} heightSeed @param {number} thickness */
-function createPacking(seed, gap, aspect, heightSeed, thickness) {
+function createPacking(seed, gap, aspect, heightSeed, thickness, bendRadius = 0) {
   const axis = Math.sqrt(aspect);
+  const bend = (x) => Math.hypot(x, bendRadius) - bendRadius;
+  let anchors;
   const engine = packingEngine(gap, function* ({ entity, parent, scale }) {
-    const phase = seededRandom(`${seed}:${entity.id}`)() * turn;
+    const anchor = anchors.get(entity.id);
     const clearance = (parent.scale + scale) / 2 + gap;
     const step = Math.max(gap / 2, scale / 4, 0.5);
+    if (anchor) {
+      const bearing = anchor[0] || anchor[2] ? Math.atan2(anchor[2] * axis, anchor[0] / axis)
+        : seededRandom(`${seed}:parent:${parent.id}`)() * turn;
+      yield* anchoredOffsets(bearing, clearance, step, axis);
+      return;
+    }
+    const random = seededRandom(`${seed}:${entity.id}`);
+    const phase = random() * turn;
     for (let index = 0; ; index++) {
-      const radius = clearance + step * Math.sqrt(index);
-      const angle = phase + index * goldenAngle;
-      yield [Math.cos(angle) * radius * axis, 0, Math.sin(angle) * radius / axis];
+      const radius = clearance + step * (Math.sqrt(index) + (bendRadius ? random() * 0.7 : 0));
+      const angle = phase + index * goldenAngle + (bendRadius ? (random() - 0.5) * 0.6 : 0);
+      const x = Math.cos(angle) * radius * axis;
+      const curve = bendRadius ? bend(parent.position[0] + x) - bend(parent.position[0]) : 0;
+      yield [x, 0, Math.sin(angle) * radius / axis + curve];
     }
   });
   let centerId;
-  /** @param {Envelope[]} envelopes */
-  return (envelopes) => {
+  /** @param {Envelope[]} envelopes @param {string} [anchorId] */
+  return (envelopes, anchorId) => {
     const sorted = [...envelopes].sort(byId);
-    if (!sorted.some(({ id }) => id === centerId)) centerId = sorted[0].id;
+    anchors = new Map(envelopes.filter(({ anchor }) => anchor).map(({ id, anchor }) => [id, anchor]));
+    if (anchorId !== undefined) centerId = anchorId;
+    else if (!sorted.some(({ id, parentId }) => id === centerId && parentId == null)) {
+      centerId = sorted.find(({ parentId }) => parentId == null).id;
+    }
     const positions = engine.update(packingInput(sorted, centerId));
     // Reserve the overhead footprint before adding height. Lifting cannot reduce a reserved gap.
     return {
@@ -235,17 +286,23 @@ function createArmPacking(seed, options) {
   };
 }
 
-/** @param {string} seed @param {import('../../src/spatial-engine.mjs').SpatialOptions} spatial
+/** @param {string} seed @param {import('../../src/spatial-engine.mjs').SpatialOptions & {directoryDiameters?: Record<string, number>}} spatial
  * @param {CompositionOptions} config */
-export function createGalaxyLayout(seed, spatial, config) {
-  const options = { systemThickness: 0, maxOrbitInclination: 0, ...config };
+export function createGalaxyLayout(seed, spatial, config, { spiralPreview = false } = {}) {
+  const options = { systemThickness: 0, maxOrbitInclination: 0, ...config,
+    preview: { armWidth: 156, clusterAspect: 2.9, ...config.preview } };
   validate(options);
   const strategies = createGalaxyStrategies(seed);
   const systemOptions = { ...spatial, entitySpacing: options.orbitSpacing };
+  const directoryDiameters = new Map(Object.entries(spatial.directoryDiameters ?? {}));
+  for (const [id, diameter] of directoryDiameters) {
+    if (!Number.isFinite(diameter) || diameter <= 0) throw new RangeError(`Directory tier ${id} requires a positive diameter`);
+  }
   const systemLayouts = new Map();
   const clusterLayouts = new Map();
   const regionLayouts = new Map();
   const placeOnArms = createArmPacking(seed, options);
+  const previewArms = spiralPreview ? createSpiralPreview(seed, options) : undefined;
 
   return {
     /** @param {Entity[]} entities @returns {Placement[]} */
@@ -257,9 +314,10 @@ export function createGalaxyLayout(seed, spatial, config) {
         clusterLayouts.clear();
         regionLayouts.clear();
         placeOnArms({ id: 'core', radius: minimumRadius }, []);
+        previewArms?.({ radius: minimumRadius }, new Map());
         return [];
       }
-      const { systems, regions } = groupSystems(entities, root, options.roles);
+      const { systems, regions, groups } = groupSystems(entities, root, options.roles);
       forgetRemoved(systemLayouts, systems);
       forgetRemoved(regionLayouts, regions);
       const envelopes = new Map();
@@ -271,53 +329,79 @@ export function createGalaxyLayout(seed, spatial, config) {
           });
         }
         const { layout, plane } = systemLayouts.get(id);
-        const positions = layout.update([{ ...center, parentId: null }, ...children]);
-        envelopes.set(id, { id, positions, plane, radius: enclosingRadius(positions, ({ scale }) => scale / 2) });
+        const diameter = center.diameter ?? (center.type === 'directory' ? directoryDiameters.get(center.directoryMagnitude) : undefined);
+        const positions = layout.update([{ ...center, diameter, parentId: null }, ...children]);
+        envelopes.set(id, { id, parentId: center.parentId, positions, plane,
+          radius: enclosingRadius(positions, ({ scale }) => scale / 2) });
       }
 
       const packedClusters = new Map();
       const packedRegions = new Map();
-      for (const [regionId, clusters] of regions) {
-        const clusterEnvelopes = [];
-        for (const [clusterId, systemIds] of clusters) {
-          if (!clusterLayouts.has(clusterId)) {
-            clusterLayouts.set(clusterId, createPacking(seed, options.systemGap, options.clusterAspect,
-              `${seed}:system-height`, options.systemThickness));
+      const previewTracks = previewArms ? new Map() : undefined;
+      for (const [familyId, clusters] of regions) {
+        const offsets = previewArms ? undefined : new Map();
+        for (const { id, anchorId, systemIds } of clusters.values()) {
+          if (!clusterLayouts.has(id)) {
+            const aspect = previewArms ? options.preview.clusterAspect
+              * (0.85 + seededRandom(`${seed}:preview-aspect:${id}`)() * 0.3) : options.clusterAspect;
+            const bendRadius = previewArms ? options.armPitch / turn : 0;
+            clusterLayouts.set(id, createPacking(seed, options.systemGap, aspect,
+              `${seed}:system-height`, options.systemThickness, bendRadius));
           }
-          const cluster = clusterLayouts.get(clusterId)(systemIds.map((id) => envelopes.get(id)));
-          packedClusters.set(clusterId, cluster);
-          clusterEnvelopes.push({ id: clusterId, radius: cluster.radius });
+          const cluster = clusterLayouts.get(id)(systemIds.map((systemId) => envelopes.get(systemId)), anchorId);
+          packedClusters.set(id, cluster);
+          if (offsets) {
+            for (const { id: systemId, position } of cluster.positions) offsets.set(systemId, position);
+          }
         }
-        if (!regionLayouts.has(regionId)) {
-          regionLayouts.set(regionId, createPacking(seed, options.clusterGap, options.regionAspect,
+        if (previewTracks) {
+          previewTracks.set(familyId, Array.from(clusters.values(), ({ id, parentId }) => {
+            const { positions: systems, radius } = packedClusters.get(id);
+            return { id, parentId, systems, radius };
+          }));
+          continue;
+        }
+        const clusterEnvelopes = Array.from(clusters.values(), ({ id, parentId, parentSystemId }) => ({
+          id, parentId, radius: packedClusters.get(id).radius, anchor: offsets.get(parentSystemId),
+        }));
+        if (!regionLayouts.has(familyId)) {
+          regionLayouts.set(familyId, createPacking(seed, options.clusterGap, options.regionAspect,
             `${seed}:cluster-height`, options.verticalSpread * (1 - regionThicknessShare)));
         }
-        packedRegions.set(regionId, regionLayouts.get(regionId)(clusterEnvelopes));
+        packedRegions.set(familyId, regionLayouts.get(familyId)(clusterEnvelopes));
       }
       forgetRemoved(clusterLayouts, packedClusters);
 
       const core = envelopes.get(root.id);
-      const regionCenters = placeOnArms(core, Array.from(packedRegions, ([id, { radius }]) => ({ id, radius })));
       const logicalParents = new Map(entities.map(({ id, parentId }) => [id, parentId]));
       const placements = [...core.positions];
-      for (const { id: regionId, position: regionCenter } of regionCenters) {
-        if (regionId === core.id) continue;
+      function addCluster(clusterId, clusterCenter, heading) {
+        for (const { id: systemId, position: systemOffset } of packedClusters.get(clusterId).positions) {
+          const { regionId } = groups.get(systemId);
+          const systemCenter = translate(clusterCenter, systemOffset, heading);
+          const { plane, positions } = envelopes.get(systemId);
+          const orbitNormal = plane && translate([0, 0, 0], plane.normal, heading);
+          for (const placement of positions) {
+            const local = plane ? plane.tilt(placement.position) : placement.position;
+            placements.push({ ...placement, parentId: logicalParents.get(placement.id),
+              position: translate(systemCenter, local, heading), regionId, clusterId,
+              ...(orbitNormal && placement.id === systemId ? { orbitNormal } : {}),
+            });
+          }
+        }
+      }
+
+      if (previewArms) {
+        for (const { id, position, heading } of previewArms(core, previewTracks)) addCluster(id, position, heading);
+        return placements;
+      }
+      const regionCenters = placeOnArms(core, Array.from(packedRegions, ([id, { radius }]) => ({ id, radius })));
+      for (const { id: familyId, position: regionCenter } of regionCenters) {
+        if (familyId === core.id) continue;
         const [x, , z] = regionCenter;
         const heading = Math.atan2(z, x) + Math.atan(Math.hypot(x, z) / options.armPitch * turn);
-        for (const { id: clusterId, position: clusterOffset } of packedRegions.get(regionId).positions) {
-          const clusterCenter = translate(regionCenter, clusterOffset, heading);
-          for (const { id: systemId, position: systemOffset } of packedClusters.get(clusterId).positions) {
-            const systemCenter = translate(clusterCenter, systemOffset, heading);
-            const { plane, positions } = envelopes.get(systemId);
-            const orbitNormal = plane && translate([0, 0, 0], plane.normal, heading);
-            for (const placement of positions) {
-              const local = plane ? plane.tilt(placement.position) : placement.position;
-              placements.push({ ...placement, parentId: logicalParents.get(placement.id),
-                position: translate(systemCenter, local, heading), regionId, clusterId,
-                ...(orbitNormal && placement.id === systemId ? { orbitNormal } : {}),
-              });
-            }
-          }
+        for (const { id: clusterId, position: clusterOffset } of packedRegions.get(familyId).positions) {
+          addCluster(clusterId, translate(regionCenter, clusterOffset, heading), heading);
         }
       }
       return placements;

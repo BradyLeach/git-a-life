@@ -3,9 +3,10 @@ import defaults from '../config/classification.json' with { type: 'json' };
 /**
  * @typedef {{id: string, minBytes: number, diameter: number}} FileTier
  * @typedef {{id: string, minDepth: number}} DepthBand
+ * @typedef {{id: string, minDescendants: number}} MagnitudeBand
  * @typedef {{classId: string, domainId?: string} & ({prefix: string} | {pattern: string})} DirectoryOverride
  * @typedef {{files?: {tiers?: FileTier[], unknownTier?: string},
- *    directories?: {depths?: DepthBand[], overrides?: DirectoryOverride[]}}} ClassificationOptions
+ *    directories?: {depths?: DepthBand[], magnitudes?: MagnitudeBand[], overrides?: DirectoryOverride[]}}} ClassificationOptions
  */
 
 function validateSection(value, name) {
@@ -108,6 +109,7 @@ export function createEntityClassifier(options = {}) {
   const unknown = tiers.find(({ id }) => id === files.unknownTier);
   if (!unknown) throw new Error('unknownTier must name a configured file tier');
   const depths = bands(directories.depths, 'minDepth', 1);
+  const magnitudes = bands(directories.magnitudes, 'minDescendants', 0);
   const overrides = compileOverrides(directories.overrides);
 
   /** @param {number | null} [sizeBytes] */
@@ -126,15 +128,26 @@ export function createEntityClassifier(options = {}) {
     return { depth, directoryClass: band.id };
   }
 
+  /** @param {number} descendantCount */
+  function classifyDirectoryMagnitude(descendantCount) {
+    if (!Number.isSafeInteger(descendantCount) || descendantCount < 0) return magnitudes[0];
+    return magnitudes.findLast(({ minDescendants }) => minDescendants <= descendantCount);
+  }
+
   return {
     classifyFile,
     classifyDirectory,
+    classifyDirectoryMagnitude,
     classify(entity) {
       if (entity.type === 'file') {
         const { id, diameter } = classifyFile(entity.sizeBytes);
         return { ...entity, fileTier: id, diameter };
       }
-      if (entity.type === 'directory') return { ...entity, ...classifyDirectory(entity.path) };
+      if (entity.type === 'directory') {
+        const descendantCount = (entity.descendantFileCount ?? 0) + (entity.descendantDirectoryCount ?? 0);
+        const { id: directoryMagnitude } = classifyDirectoryMagnitude(descendantCount);
+        return { ...entity, ...classifyDirectory(entity.path), descendantCount, directoryMagnitude };
+      }
       return entity;
     },
   };

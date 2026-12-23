@@ -1,60 +1,102 @@
 import {
-  AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group,
-  IcosahedronGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points, PointsMaterial,
-  RingGeometry, Sprite, SpriteMaterial,
+  AdditiveBlending, DataTexture, Group, IcosahedronGeometry, LinearFilter, LOD, Mesh, MeshBasicMaterial, Sprite, SpriteMaterial,
 } from 'three';
 import { seededRandom } from '../random.mjs';
+import { createBlackHole } from './black-hole.mjs';
+import { createNoise } from './noise.mjs';
+import { createShips } from './ships.mjs';
+import { glowTexture } from './space.mjs';
+import { createWorldStyle } from './worlds.mjs';
 
-/** @param {string} seed */
-function spiralGeometry(seed) {
-  const random = seededRandom(`${seed}:spiral`);
-  const positions = [];
-  const colors = [];
-  const color = new Color();
-  const palette = ['#b1bbff', '#b1b3ff', '#d3aaff', '#ffe2c1'];
-  for (let index = 0; index < 780; index++) {
-    const radius = 0.53 * random() ** 1.5;
-    const arm = index % 4;
-    const angle = arm * Math.PI / 2 + radius * 13 + (random() - 0.5) * (0.4 + radius);
-    const height = (random() - 0.5) * (0.09 - radius * 0.12);
-    positions.push(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
-    color.set(palette[arm]).multiplyScalar(0.32 + random() * (0.75 - radius * 0.63));
-    colors.push(color.r, color.g, color.b);
+function starTexture(seed) {
+  const width = 128;
+  const height = 64;
+  const pixels = new Uint8Array(width * height * 4);
+  const noise = createNoise(seed + ':stellar-photosphere');
+  for (let y = 0; y < height; y++) {
+    const latitude = (y + 0.5) / height * Math.PI - Math.PI / 2;
+    const z = Math.sin(latitude);
+    for (let x = 0; x < width; x++) {
+      const longitude = x / width * Math.PI * 2;
+      const a = Math.cos(latitude) * Math.sin(longitude);
+      const b = Math.cos(latitude) * Math.cos(longitude);
+      const flow = noise(5 * a, 5 * b, 5 * z);
+      const cells = noise(16 * a + flow * 2.4, 16 * b + flow * 2.4, 16 * z);
+      const grain = noise(31 * a, 31 * b, 31 * z);
+      const index = (y * width + x) * 4;
+      pixels[index] = 255 * (0.27 * flow + 0.57 * cells + 0.16 * grain);
+      pixels[index + 3] = 255;
+    }
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  return geometry;
+  const texture = new DataTexture(pixels, width, height);
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
 }
 
-/** @param {string} seed @param {number} variant @param {number} detail */
-function planetGeometry(seed, variant, detail) {
-  const geometry = new IcosahedronGeometry(0.41, detail);
-  const random = seededRandom(`${seed}:terrain:${variant}`);
-  const positions = geometry.getAttribute('position');
-  const tints = [];
-  for (let face = 0; face < positions.count; face += 3) {
-    const tint = 0.48 + random() * 0.52;
-    for (let corner = 0; corner < 3; corner++) tints.push(tint, tint, tint);
-  }
-  geometry.setAttribute('color', new Float32BufferAttribute(tints, 3));
-  return geometry;
+function starMaterial(color, map, { granulation, detailFade }) {
+  const material = new MeshBasicMaterial({ color });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.starMap = { value: map };
+    shader.uniforms.granulation = { value: granulation };
+    shader.uniforms.detailFade = { value: detailFade };
+    shader.vertexShader = `
+      varying vec3 starNormal;
+      varying vec3 starView;
+      varying vec2 starUv;
+      varying float projectedSize;
+      ${shader.vertexShader}
+    `.replace('#include <project_vertex>', `
+      #include <project_vertex>
+      starNormal = normalize(normalMatrix * normal);
+      starView = -mvPosition.xyz;
+      starUv = uv;
+      projectedSize = 0.35 * length(modelViewMatrix[0].xyz) * projectionMatrix[1][1] / max(0.01, -modelViewMatrix[3].z);
+    `);
+    shader.fragmentShader = `
+      uniform sampler2D starMap;
+      uniform float granulation;
+      uniform vec2 detailFade;
+      varying vec3 starNormal;
+      varying vec3 starView;
+      varying vec2 starUv;
+      varying float projectedSize;
+      ${shader.fragmentShader}
+    `.replace('#include <opaque_fragment>', `
+      float mu = max(dot(normalize(starNormal), normalize(starView)), 0.0);
+      float detail = smoothstep(detailFade.x, detailFade.y, projectedSize);
+      float temperature = 0.61;
+      if (detail > 0.0) {
+        float cells = texture2D(starMap, vec2(fract(starUv.x), starUv.y)).r;
+        temperature += detail * granulation * (cells - 0.51) * 2.2;
+      }
+      outgoingLight = mix(outgoingLight * (0.53 + 0.54 * mu), vec3(1.0), clamp(temperature * mu, 0.0, 1.0));
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
 }
 
-function spaceshipGeometry() {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([
-    0, 0, 0.54, -0.39, 0, -0.24, 0, 0, -0.38, 0.39, 0, -0.24,
-    0, 0.17, -0.08, 0, -0.095, -0.12,
-  ], 3));
-  geometry.setIndex([0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0, 0, 1, 5, 1, 2, 5, 2, 3, 5, 3, 0, 5]);
-  geometry.computeVertexNormals();
-  return geometry;
+function starHalo(map, color, { minimumHaloHeight, haloOpacity }) {
+  const material = new SpriteMaterial({
+    map, color, opacity: haloOpacity, depthWrite: false, blending: AdditiveBlending,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.minimumHaloHeight = { value: minimumHaloHeight };
+    shader.vertexShader = 'uniform float minimumHaloHeight;\n' + shader.vertexShader
+      .replace('vec2 alignedPosition', `
+        // Keep distant systems distinguishable from the background star field.
+        float minimumScale = minimumHaloHeight * max(0.0, -mvPosition.z) * 2.0 / projectionMatrix[1][1];
+        scale = max(scale, vec2(minimumScale * clamp(sqrt(scale.x / 2.3), 0.72, 1.2)));
+        vec2 alignedPosition
+      `);
+  };
+  return material;
 }
 
-export function createLowPolyStyle(style, seed, glow) {
+export function createLowPolyStyle(style, seed, glow, sky) {
   const resources = new Set();
-  const planetSurfaces = new WeakMap();
   const own = (resource) => {
     resources.add(resource);
     return resource;
@@ -64,101 +106,48 @@ export function createLowPolyStyle(style, seed, glow) {
   const fileTiers = new Map(Object.entries(style.fileTiers));
   const directoryClasses = new Map(Object.entries(style.directoryClasses));
 
-  const spiral = own(spiralGeometry(seed));
-  const spiralMaterial = own(new PointsMaterial({
-    map: glow, size: 5, sizeAttenuation: false, vertexColors: true,
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-  }));
+  const worlds = createWorldStyle(style, seed, own);
+  const blackHole = createBlackHole(sky, style.blackHole, own);
+  const ships = createShips(style, glow, own);
   const starGeometry = own(new IcosahedronGeometry(0.35, 1));
-  const details = new Set(Array.from(fileTiers.values(), ({ detail }) => detail));
-  const planetGeometries = new Map(Array.from(details, (detail) => [detail,
-    Array.from({ length: 4 }, (_, index) => own(planetGeometry(seed, index, detail))),
-  ]));
-  const ringGeometry = own(new RingGeometry(0.36, 0.49, 48));
-  const hullGeometry = own(spaceshipGeometry());
-  const cockpitGeometry = own(new IcosahedronGeometry(0.13));
-
-  const halo = (color, opacity) => own(new SpriteMaterial({
-    map: glow, color, opacity, depthWrite: false, blending: AdditiveBlending,
-  }));
-  const galaxyHalo = halo('#a4a0ff', 0.9);
-  const coreHalo = halo('#fff3ce', 0.95);
-  const starLooks = style.stars.map((color) => ({
-    surface: own(new MeshBasicMaterial({ color })), glow: halo(color, 0.82),
-  }));
-  const shipLooks = style.ships.map((color) => ({
-    hull: own(new MeshStandardMaterial({ color, roughness: 0.55, flatShading: true })),
-    glow: halo(color, 0.9),
-  }));
-  const cockpit = own(new MeshBasicMaterial({ color: '#e4eeff' }));
-  const planetLooks = new Map(Object.entries(style.planets).map(([kind, { color }]) => [kind, {
-    surface: own(new MeshStandardMaterial({
-      color, vertexColors: true, flatShading: true, roughness: 0.92, emissive: color, emissiveIntensity: 0.08,
-    })),
-    ring: own(new MeshBasicMaterial({
-      color, side: DoubleSide, transparent: true, opacity: 0.5, depthWrite: false, forceSinglePass: true,
-    })),
-  }]));
-
+  const closeStar = own(new IcosahedronGeometry(0.35, 4));
+  const photosphere = own(starTexture(seed));
+  const corona = own(glowTexture(style.stars.haloFalloff));
+  const starLooks = style.stars.palette.map((color) => {
+    const glows = new Map(Object.entries(style.stars.magnitudeBrightness ?? {}).map(([id, brightness]) => [
+      id, own(starHalo(corona, color, { ...style.stars, haloOpacity: style.stars.haloOpacity * brightness })),
+    ]));
+    return {
+      surface: own(starMaterial(color, photosphere, style.stars)), glows,
+      defaultGlow: glows.get('small') ?? own(starHalo(corona, color, style.stars)),
+    };
+  });
   const generators = {
     galaxy() {
       const group = new Group();
-      const nucleus = new Sprite(galaxyHalo);
-      nucleus.scale.setScalar(0.83);
-      const core = new Sprite(coreHalo);
-      core.scale.setScalar(0.23);
-      group.add(nucleus, core, new Points(spiral, spiralMaterial));
+      group.add(blackHole.object());
       return group;
     },
-    starSystem(random, appearance) {
-      const look = starLooks[appearance.palette];
+    starSystem(random, { palette, role, directoryMagnitude }) {
+      const look = starLooks[palette];
       const group = new Group();
-      const star = new Mesh(starGeometry, look.surface);
+      const variation = 1 + (2 * random() - 1) * style.stars.sizeVariation;
+      const star = new LOD();
+      star.addLevel(new Mesh(closeStar, look.surface), 0);
+      star.addLevel(new Mesh(starGeometry, look.surface), style.stars.detailDistance, 0.1);
+      star.scale.setScalar(role.coreSize * variation);
       star.rotation.set(random() * Math.PI, random() * Math.PI, 0);
-      const glow = new Sprite(look.glow);
-      glow.scale.setScalar(1.62);
+      const glow = new Sprite(look.glows.get(directoryMagnitude) ?? look.defaultGlow);
+      glow.scale.setScalar(role.haloSize * variation);
       group.add(star, glow);
       return group;
     },
-    planet(random, { category, tier }) {
-      const look = planetLooks.get(category);
-      const group = new Group();
-      const ringChance = random();
-      const withRing = tier.rings === 'always' || (tier.rings === 'seeded' && ringChance < 0.32);
-      const variants = planetGeometries.get(tier.detail);
-      const geometry = variants[Math.floor(random() * variants.length)];
-      const surface = new Mesh(geometry, look.surface);
-      surface.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
-      surface.visible = false;
-      planetSurfaces.set(group, surface);
-      if (withRing) {
-        surface.scale.setScalar(0.79);
-        const ring = new Mesh(ringGeometry, look.ring);
-        ring.rotation.set(-Math.PI / 2 + 0.24, 0, random() * Math.PI);
-        group.add(ring);
-      } else if (tier.form === 'asteroid') {
-        surface.scale.set(0.98, 0.64, 0.82);
-      }
-      group.add(surface);
-      return group;
-    },
-    spaceship(random) {
-      const look = shipLooks[Math.floor(random() * shipLooks.length)];
-      const group = new Group();
-      const window = new Mesh(cockpitGeometry, cockpit);
-      window.position.set(0, 0.125, 0.045);
-      window.scale.set(0.55, 0.56, 1.06);
-      const exhaust = new Sprite(look.glow);
-      exhaust.position.set(0, 0, -0.38);
-      exhaust.scale.setScalar(0.7);
-      group.add(new Mesh(hullGeometry, look.hull), window, exhaust);
-      group.rotation.y = random() * 2 * Math.PI;
-      return group;
-    },
+    planet: worlds.planet,
+    spaceship: ships,
   };
 
   return {
-    appearance(kind, { path = '', fileTier, directoryClass, domainId }) {
+    appearance(kind, { path = '', fileTier, directoryClass, directoryMagnitude, domainId, regionId }) {
       if (kind === 'planet') {
         const name = path.slice(path.lastIndexOf('/') + 1);
         const dot = name.lastIndexOf('.');
@@ -168,8 +157,10 @@ export function createLowPolyStyle(style, seed, glow) {
       }
       if (kind === 'starSystem') {
         const role = directoryClasses.get(directoryClass) ?? directoryClasses.get('deep');
-        const palette = domainId ? Math.floor(seededRandom(`${seed}:domain:${domainId}`)() * starLooks.length) : role.palette;
-        return { key: JSON.stringify([kind, directoryClass, domainId]), label: role.label, palette };
+        const group = domainId ?? regionId ?? directoryClass;
+        const palette = Math.floor(seededRandom(`${seed}:domain:${group}`)() * starLooks.length);
+        return { key: JSON.stringify([kind, directoryClass, directoryMagnitude, group]), label: role.label,
+          palette, role, directoryMagnitude };
       }
       return { key: kind };
     },
@@ -177,9 +168,8 @@ export function createLowPolyStyle(style, seed, glow) {
       const random = seededRandom(`${seed}:${kind}:${id}`);
       return generators[kind](random, appearance);
     },
-    planetSurface(object) {
-      return planetSurfaces.get(object);
-    },
+    tick: blackHole.tick,
+    planetParts: worlds.parts,
     dispose() {
       for (const resource of resources) resource.dispose();
     },

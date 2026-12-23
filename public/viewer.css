@@ -42,6 +42,10 @@ h1, p { margin: 0; }
 
 .toolbar div, .toolbar button, .playback { pointer-events: auto; }
 .camera-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.camera-actions button[aria-pressed='true'], .camera-actions button[aria-expanded='true'] {
+  background: #243245;
+  border-color: var(--accent);
+}
 #camera-status { flex-basis: 100%; text-align: right; color: var(--muted); font-size: 0.76rem; }
 #camera-status:empty { display: none; }
 h1 { font-size: clamp(20px, 2.2vw, 27px); font-weight: 650; letter-spacing: -0.04em; }
@@ -121,6 +125,25 @@ h1 { font-size: clamp(20px, 2.2vw, 27px); font-weight: 650; letter-spacing: -0.0
 #range-message { margin-top: 4px; color: #ffb9ae; }
 #range-message:empty { display: none; }
 
+#minimap {
+  position: fixed;
+  z-index: 1;
+  top: calc(clamp(14px, 3vh, 30px) + 64px);
+  left: clamp(12px, 3vw, 40px);
+  width: min(224px, calc(100% - 24px));
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+#minimap-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 224 / 164;
+  cursor: crosshair;
+  border-radius: inherit;
+}
+
 #inspector {
   position: fixed;
   z-index: 1;
@@ -164,6 +187,18 @@ button.primary:not(:disabled):hover { filter: brightness(1.14); }
   .commit, .actions { width: 100%; }
   .actions button { flex: 1; padding-inline: 7px; }
   .actions select { padding-inline: 5px; }
+}
+
+@media (max-width: 530px) {
+  .toolbar { flex-direction: column; gap: 7px; }
+  .camera-actions { justify-content: flex-start; }
+  .camera-actions button { padding-inline: 8px; }
+  #minimap, #inspector { top: calc(clamp(14px, 3vh, 30px) + 105px); }
+  #minimap:not([hidden]) ~ #inspector { visibility: hidden; }
+}
+
+@media (max-width: 360px) {
+  #minimap, #inspector { top: calc(clamp(14px, 3vh, 30px) + 139px); }
 }
 
 @media (pointer: coarse) {

@@ -44,8 +44,10 @@ async function* completedWorld(history, mode) {
     const entities = [repository, ...directories, ...files, ...contributors].map(classifier.classify);
     const byId = new Map(entities.map((entity) => [entity.id, entity]));
     yield new SpatialEngine().update(entities).map((position) => {
-      const { sizeBytes, fileTier, depth, directoryClass, domainId } = byId.get(position.id);
-      return { ...position, sizeBytes, fileTier, depth, directoryClass, domainId };
+      const { sizeBytes, fileTier, depth, directoryClass, domainId, directoryMagnitude,
+        descendantFileCount, descendantDirectoryCount, descendantCount } = byId.get(position.id);
+      return { ...position, sizeBytes, fileTier, depth, directoryClass, domainId, directoryMagnitude,
+        descendantFileCount, descendantDirectoryCount, descendantCount };
     });
   }
 }
