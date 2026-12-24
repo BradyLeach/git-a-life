@@ -1,3 +1,6 @@
+
+<img width="153" height="102" alt="gitalife-badge" src="https://github.com/user-attachments/assets/5e737f05-eff5-44e4-bf48-2606cd461cfa" />
+
 # git-a-life
 Bring your Git history to life. An open-source visualisation engine that transforms commits into evolving, procedurally generated worlds.
 
